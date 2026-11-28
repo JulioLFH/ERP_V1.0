@@ -8,7 +8,10 @@ del CRM (oportunidad, cotización). El crédito solo ya no basta (v1.117.14). No
 
 Correo: los adjuntos .xml de guías remitente se cargan como guías de la solicitud, los .zip se descomprimen y los PDF
 se guardan como sustento. WhatsApp: un documento o una imagen solo se registra como aviso (descargar la media de Meta
-es otra etapa); las guías llegan por el QR en el recojo."""
+es otra etapa); las guías llegan por el QR en el recojo.
+
+v1.117.18: la solicitud también queda en el CRM, como oportunidad «Ganada» del cliente vinculada a la solicitud (un
+segundo mensaje que se une a la misma solicitud se anota en esa oportunidad)."""
 import io
 import logging
 import re
@@ -132,7 +135,34 @@ def correo_a_solicitud(mensaje):
         if avisos:
             sol.avisos = '\n'.join(filter(None, [sol.avisos, *avisos]))[:5000]
             sol.save(update_fields=['avisos'])
+        al_crm(sol, 'CORREO', f'{asunto}\n{cuerpo}'.strip(), email=direccion.lower())
     return sol
+
+
+def al_crm(sol, origen, texto, email='', telefono=''):
+    """v1.117.18: deja la solicitud en el CRM como oportunidad ganada del cliente (origen Correo o WhatsApp),
+    vinculada a la solicitud. Si el mensaje se unió a una solicitud que ya tenía oportunidad, se anota en ella."""
+    from django.utils import timezone
+
+    from ventas.models import CambioEtapa, ConfigCRM, Oportunidad
+    medio = dict(Oportunidad.ORIGENES).get(origen, origen).lower()
+    if sol.oportunidad_id:
+        o = sol.oportunidad
+        o.notas = f'{o.notas}\n---\nOtro mensaje por {medio}:\n{texto}'.strip()[:10000]
+        o.save(update_fields=['notas'])
+        return o
+    hoy = timezone.localdate()
+    o = Oportunidad.objects.create(
+        nombre=f'Solicitud de recojo {sol.numero}: {sol.cliente.nombre}'[:150], tercero=sol.cliente,
+        contacto=(sol.contacto or '')[:120], email=email[:254], telefono=telefono[:40], etapa='GANADA',
+        fecha_cierre=hoy, origen=origen, responsable=ConfigCRM.actual().responsable_web,
+        notas=f'{texto}\n(Recibida por {medio}: creó la solicitud de recojo {sol.numero} del operador logístico)'
+        .strip()[:10000])
+    Oportunidad.objects.filter(pk=o.pk).update(cerrada_en=hoy)
+    CambioEtapa.objects.create(oportunidad=o, de='', a='GANADA')
+    sol.oportunidad = o
+    sol.save(update_fields=['oportunidad'])
+    return o
 
 
 # ---------------------------------------------------------------- WhatsApp
@@ -172,4 +202,5 @@ def whatsapp_a_solicitud(mensaje):
         if aviso:
             sol.avisos = '\n'.join(filter(None, [sol.avisos, aviso]))[:5000]
             sol.save(update_fields=['avisos'])
+        al_crm(sol, 'WHATSAPP', texto or aviso or '(mensaje sin texto)', telefono=f'+{telefono.lstrip("+")}')
     return sol

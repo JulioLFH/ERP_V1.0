@@ -246,6 +246,10 @@ class SolicitudRecojo(models.Model):
     ruta = models.ForeignKey('RutaRecojo', on_delete=models.SET_NULL, null=True, blank=True, related_name='paradas',
                              verbose_name='Ruta de recojo')
     orden_ruta = models.PositiveSmallIntegerField('Orden en la ruta', default=0)
+    # v1.117.18: lo que entra por correo o WhatsApp también queda en el CRM, como oportunidad ganada
+    oportunidad = models.ForeignKey('ventas.Oportunidad', on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='solicitudes_recojo', editable=False,
+                                    verbose_name='Oportunidad del CRM')
     creado = models.DateTimeField(default=timezone.now)
 
     class Meta:

@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+{% extends 'base.html' %}{% load crm_tags %}
 {% block title %}Solicitudes de recojo{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
@@ -10,6 +10,7 @@
   <div><label class="form-label mb-0">Buscar</label><input name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="N°, cliente, remitente"></div>
   <button class="btn btn-sm btn-outline-primary">Filtrar</button>
 </form>
+{% buzon_estado %}
 <p class="small text-muted">Llegan solas por correo o WhatsApp de los correos y celulares autorizados de cada cliente (con crédito o de servicio logístico). Los demás mensajes siguen al CRM.</p>
 <div class="card"><div class="table-responsive"><table class="table table-sm table-hover mb-0 small">
   <thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Canal</th><th>Almacén de origen</th><th class="num">Bultos</th><th class="num">Guías</th><th>Operador</th><th>Estado</th></tr></thead>

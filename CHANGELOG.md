@@ -3,6 +3,12 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.18 — 28/11/2026 · CRM: el buzón se revisa cada minuto y se ve a qué hora; los pedidos también quedan en el CRM
+- **El buzón comercial se revisa cada minuto** (antes cada 5). Se puede cambiar en **CRM › Configuración › «Revisar el buzón»** (cada 1, 2, 5, 10, 15 o 30 minutos).
+- **Se ve a qué hora se revisó**: en el Embudo y la Bandeja del CRM y en **Operador logístico › Solicitudes de recojo** aparece «Buzón …: revisado a las HH:MM · lo que entró · próxima revisión ~HH:MM». Si no se pudo leer (clave, servidor), sale en rojo con el motivo.
+- **Botón «Revisar ahora»** en esas mismas pantallas: lee el buzón en el momento y dice qué entró. La revisión automática y la manual nunca leen el buzón a la vez, para no duplicar correos.
+- **Los pedidos por correo o WhatsApp también quedan en el CRM**: la solicitud de recojo de un cliente con contrato crea además una oportunidad **Ganada** del cliente (origen Correo o WhatsApp), vinculada a la solicitud. Desde la oportunidad se abre la solicitud y desde la solicitud, la oportunidad. Un segundo mensaje que se une a la misma solicitud se anota en esa oportunidad.
+
 ## v1.117.17 — 27/11/2026 · Operador logístico: el QR de SUNAT trae los datos de la guía
 - **Escanear el QR de SUNAT** de la guía impresa (en el recojo o en el ingreso al almacén): el QR es un enlace de descarga de SUNAT que no trae el número de guía, así que Go descarga el documento (solo de direcciones *.sunat.gob.pe, con un tope de 15 segundos y 5 MB) y lee sus datos: remitente, serie y número, fechas, motivo, destinatario, punto de partida y de llegada con sus ubigeos, bultos y peso. Acepta XML, ZIP con el XML o PDF.
 - Si la guía ya estaba en el sistema (por ejemplo, cargada del XML del correo) se reconoce y se confirma sin duplicarla; si estaba pendiente de datos, se completa; si no estaba, se crea con los datos de SUNAT.

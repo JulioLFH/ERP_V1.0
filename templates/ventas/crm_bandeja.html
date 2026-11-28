@@ -1,10 +1,11 @@
-{% extends 'base.html' %}
+{% extends 'base.html' %}{% load crm_tags %}
 {% block title %}Bandeja de mensajes{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <h1 class="page-title mb-0">Bandeja de mensajes</h1>
   <a href="{% url 'crm:configuracion' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-gear"></i> Canales</a>
 </div>
+{% buzon_estado %}
 <form class="row g-2 mb-3" method="get">
   <div class="col-md-3"><select name="canal" class="form-select form-select-sm"><option value="">Todos los canales</option>{% for c, n in canales %}<option value="{{ c }}" {% if c == canal %}selected{% endif %}>{{ n }}</option>{% endfor %}</select></div>
   <div class="col-md-4"><input name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Nombre, teléfono u oportunidad"></div>

@@ -125,11 +125,11 @@ class BuzonCrmTest(TestCase):
         self.assertIn('correo raro', errores)
         self.assertEqual(ImapFalso.leidos, [b'1', b'2'])
 
-    def test_servir_lo_lanza_cada_5_minutos(self):
-        self.assertEqual(servir.CADA_CORREO_CRM, 300)
+    def test_servir_lo_lanza_cada_minuto(self):  # v1.117.18: antes cada 5 minutos
+        self.assertEqual(servir.CADA_CORREO_CRM, 60)
         with patch('subprocess.Popen') as popen:
             servir.leer_correo_crm('erp.settings')
-        self.assertEqual(popen.call_args[0][0][1:3], ['manage.py', 'leer_correo_crm'])
+        self.assertEqual(popen.call_args[0][0][1:4], ['manage.py', 'leer_correo_crm', '--programado'])
 
 
 class CarpetaCrmTest(BuzonCrmTest):

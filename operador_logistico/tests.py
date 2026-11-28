@@ -173,6 +173,8 @@ class CanalesTest(Base):
         otra = procesar_correo(correo('despachos@cliente.pe', cuerpo='Bultos: 4'))
         self.assertEqual(otra.pk, sol.pk)
         self.assertEqual(SolicitudRecojo.objects.get(pk=sol.pk).bultos, 4)
+        o = Oportunidad.objects.get()  # v1.117.18: el segundo mensaje se anota en la misma oportunidad
+        self.assertIn('Otro mensaje por correo', o.notas)
 
     def test_correo_no_autorizado_va_al_crm(self):
         r = procesar_correo(correo('otro@cliente.pe'))
@@ -214,13 +216,21 @@ class CanalesTest(Base):
         self.assertEqual([g.departamento for g in guias], [d for _, d in destinos])
         inicial = EstadoLogistico.el_inicial().codigo
         self.assertTrue(all(g.estado.codigo == inicial and g.datos_completos for g in guias))
-        self.assertFalse(Oportunidad.objects.exists())
+        # v1.117.18: también queda en el CRM, como una oportunidad ganada del cliente vinculada a la solicitud
+        o = Oportunidad.objects.get()
+        self.assertEqual((o.etapa, o.origen, o.tercero_id, o.email), ('GANADA', 'CORREO', self.cliente.pk,
+                                                                      'despachos@cliente.pe'))
+        self.assertEqual((o.cerrada_en, sol.oportunidad_id), (timezone.localdate(), o.pk))
+        self.assertIn(sol.numero, o.nombre)
+        self.assertEqual(list(o.cambios.values_list('a', flat=True)), ['GANADA'])
 
     def test_whatsapp_por_los_ultimos_9_digitos(self):
         sol = whatsapp_entrante({'from': '51987654321', 'type': 'image', 'image': {'caption': 'Bultos: 2'}})
         self.assertIsInstance(sol, SolicitudRecojo)
         self.assertEqual((sol.canal, sol.remitente, sol.bultos), ('WHATSAPP', '+51987654321', 2))
         self.assertIn('Envió una imagen', sol.avisos)
+        self.assertEqual((sol.oportunidad.etapa, sol.oportunidad.origen, sol.oportunidad.telefono),
+                         ('GANADA', 'WHATSAPP', '+51987654321'))
         from ventas.models import ConversacionCanal
         whatsapp_entrante({'from': '51900000000', 'type': 'text', 'text': {'body': 'Hola, precios?'}})
         self.assertTrue(ConversacionCanal.objects.filter(telefono__endswith='900000000').exists())

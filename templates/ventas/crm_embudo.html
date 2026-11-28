@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load erp_tags %}
+{% extends 'base.html' %}{% load erp_tags crm_tags %}
 {% block title %}Embudo comercial{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
@@ -10,6 +10,7 @@
     <a href="{% url 'crm:nueva' %}" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> Oportunidad</a>
   </div>
 </div>
+{% buzon_estado %}
 <div class="row g-3 mb-3">
   <div class="col-md-3"><div class="kpi"><div class="label">En negociación (abierto)</div><div class="value">S/ {{ total_abierto|money }}</div></div></div>
   <div class="col-md-3"><div class="kpi"><div class="label">Pronóstico ponderado</div><div class="value">S/ {{ total_ponderado|money }}</div></div></div>

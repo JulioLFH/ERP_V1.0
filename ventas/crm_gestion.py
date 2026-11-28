@@ -481,6 +481,7 @@ class ConfigForm(BootstrapMixin, forms.ModelForm):
         fields = ['web_activo', 'asignacion_web', 'responsable_web', 'equipo_web', 'avisar_ganadas',
                   'finalidad_datos', 'correo_activo', 'correo_servidor', 'correo_puerto', 'correo_usuario',
                   'correo_clave', 'correo_carpeta',  # v1.117.13: carpeta del buzón para los correos del CRM
+                  'correo_cada',  # v1.117.18: cada cuánto se revisa el buzón
                   # v1.107: canales de mensajería y anuncios
                   'whatsapp_activo', 'meta_activo', 'meta_leads', 'meta_token', 'meta_app_secret', 'chat_activo',
                   'chat_saludo', 'telegram_activo', 'telegram_token', 'tiktok_activo',
@@ -524,6 +525,34 @@ class ConfigForm(BootstrapMixin, forms.ModelForm):
     def save(self, commit=True):
         self.instance.nombres_etapas = self.cleaned_data.get('nombres') or {}
         return super().save(commit)
+
+
+@login_required
+def revisar_buzon(request):
+    """v1.117.18: «Revisar ahora»: lee el buzón comercial en el momento (correos a oportunidades o a solicitudes de
+    recojo) y vuelve a la pantalla desde la que se pidió."""
+    from django.utils.http import url_has_allowed_host_and_scheme
+    destino = request.POST.get('next') or ''
+    if not url_has_allowed_host_and_scheme(destino, {request.get_host()}, request.is_secure()):
+        destino = reverse('crm:embudo')
+    if request.method != 'POST':
+        return redirect(destino)
+    cfg = ConfigCRM.actual()
+    if not cfg.buzon_listo:
+        messages.error(request, 'El buzón comercial no está configurado: CRM › Configuración.')
+        return redirect(destino)
+    from core.management.commands.leer_correo_crm import leer_buzon
+    r = leer_buzon(cfg)
+    if r.error:
+        messages.error(request, r.resumen())
+    elif r.ocupado:
+        messages.info(request, r.resumen())
+    else:
+        resumen = r.resumen()
+        messages.success(request, f'Buzón revisado: {resumen[:1].lower()}{resumen[1:]}.')
+    for aviso in r.avisos:
+        messages.warning(request, aviso[:1].upper() + aviso[1:])
+    return redirect(destino)
 
 
 @login_required

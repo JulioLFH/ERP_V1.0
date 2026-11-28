@@ -52,6 +52,16 @@ class ConfigCRM(models.Model):
         validators=[RegexValidator(r'^[\w ()-]+$', 'Use letras, números, espacios, guiones o paréntesis.')],
         help_text='Cada correo que se vuelve oportunidad se mueve a esta carpeta (se crea sola si no existe). '
                   'Vacío = se queda en la bandeja de entrada, marcado como leído.')
+    # v1.117.18: cada cuánto se revisa el buzón y cómo fue la última revisión (se ve en el CRM y en las solicitudes)
+    CADA_CORREO = [(1, 'cada minuto'), (2, 'cada 2 minutos'), (5, 'cada 5 minutos'), (10, 'cada 10 minutos'),
+                   (15, 'cada 15 minutos'), (30, 'cada 30 minutos')]
+    correo_cada = models.PositiveSmallIntegerField('Revisar el buzón', choices=CADA_CORREO, default=1,
+                                                   help_text='Además, «Revisar ahora» lo lee en el momento.')
+    correo_revisado = models.DateTimeField('Última revisión del buzón', null=True, blank=True, editable=False)
+    correo_resultado = models.CharField('Resultado de la última revisión', max_length=250, blank=True,
+                                        editable=False)
+    correo_error = models.BooleanField(default=False, editable=False)
+    correo_leyendo = models.DateTimeField(null=True, blank=True, editable=False)  # evita dos lecturas a la vez
     # v1.107: canales de mensajería. Cada mensaje entra a la bandeja del CRM; el primero de cada persona crea la
     # oportunidad. WhatsApp usa la conexión oficial de Rendiciones (mismo número y mismo webhook).
     whatsapp_activo = models.BooleanField(
@@ -89,6 +99,18 @@ class ConfigCRM(models.Model):
     @classmethod
     def actual(cls):
         return cls.objects.order_by('pk').first() or cls.objects.create()
+
+    @property
+    def buzon_listo(self):
+        return bool(self.correo_activo and self.correo_servidor and self.correo_usuario and self.correo_clave)
+
+    @property
+    def correo_proxima(self):
+        """Hora aproximada de la próxima revisión automática del buzón (v1.117.18)."""
+        if not (self.buzon_listo and self.correo_revisado):
+            return None
+        from datetime import timedelta
+        return self.correo_revisado + timedelta(minutes=self.correo_cada or 1)
 
 
 class EquipoVenta(models.Model):

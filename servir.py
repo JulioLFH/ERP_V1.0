@@ -15,6 +15,8 @@
   en todas las empresas (manage.py cargar_tipo_cambio --diario --todas). TIPO_CAMBIO_DIARIO=0 lo desactiva.
 - v1.117.10: cada 5 minutos lee el buzón comercial del CRM de las empresas que lo tienen configurado (manage.py
   leer_correo_crm): cada correo nuevo es una oportunidad. CORREO_CRM=0 lo desactiva.
+- v1.117.18: lo lanza cada minuto con --programado y cada empresa se lee según su «Revisar el buzón cada…» del CRM
+  (por defecto cada minuto).
 """
 import argparse
 import multiprocessing as mp
@@ -33,7 +35,7 @@ EXCLUIR = {'.venv', 'staticfiles', '__pycache__', '.git', 'media', 'logs', 'resp
            'migracion_local', 'docs'}
 ESPERA_FIN = 60  # segundos que un proceso viejo tiene para terminar lo que estaba atendiendo
 CADA_TIPO_CAMBIO = 3600  # segundos entre cargas del tipo de cambio
-CADA_CORREO_CRM = 300  # segundos entre lecturas del buzón comercial del CRM
+CADA_CORREO_CRM = 60  # v1.117.18: cada minuto mira a qué empresas les toca (CRM › «Revisar el buzón cada…»)
 
 
 def log(texto):
@@ -168,9 +170,10 @@ def cargar_tipo_cambio(settings):
 
 def leer_correo_crm(settings):
     """v1.117.10: lee el buzón comercial del CRM en segundo plano. Su salida (solo si hubo correos o errores) va al
-    registro."""
+    registro. v1.117.18: --programado = solo las empresas a las que ya les toca."""
     try:
-        return subprocess.Popen([sys.executable, 'manage.py', 'leer_correo_crm', f'--settings={settings}'], cwd=BASE)
+        return subprocess.Popen([sys.executable, 'manage.py', 'leer_correo_crm', '--programado',
+                                 f'--settings={settings}'], cwd=BASE)
     except OSError as exc:
         log(f'No se pudo lanzar la lectura del buzón del CRM: {exc}')
         return None
@@ -205,7 +208,7 @@ def principal():
     tc_siguiente = time.time() + random.randint(120, 900)  # cada ERP a una hora distinta: la API limita por equipo
     tc_proceso = None
     crm_activo = os.environ.get('CORREO_CRM', '1') != '0'
-    crm_siguiente = time.time() + random.randint(60, 240)
+    crm_siguiente = time.time() + random.randint(20, 60)
     crm_proceso = None
     try:
         while True:

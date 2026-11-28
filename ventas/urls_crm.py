@@ -58,4 +58,5 @@ urlpatterns = [
     path('reasignaciones/', g.reasignaciones, name='reasignaciones'),
     path('datos-personales/', g.datos_personales, name='datos_personales'),
     path('configuracion/', g.configuracion, name='configuracion'),
+    path('buzon/revisar/', g.revisar_buzon, name='revisar_buzon'),  # v1.117.18
 ]

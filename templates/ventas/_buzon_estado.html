@@ -1,0 +1,5 @@
+{% if listo %}<div class="d-flex flex-wrap align-items-center gap-2 small mb-2 {% if cfg.correo_error %}text-danger{% else %}text-muted{% endif %}" id="buzon-estado">
+  <span><i class="bi bi-envelope{% if cfg.correo_error %}-exclamation{% else %}-check{% endif %}"></i> Buzón {{ cfg.correo_usuario }}:
+  {% if cfg.correo_revisado %}revisado {{ cfg.correo_revisado|date:'d/m/Y' }} a las <b>{{ cfg.correo_revisado|date:'H:i' }}</b>{% if cfg.correo_resultado %} · {{ cfg.correo_resultado }}{% endif %} · próxima revisión ~{{ proxima|date:'H:i' }} ({{ cfg.get_correo_cada_display }}){% else %}aún no se ha revisado ({{ cfg.get_correo_cada_display }}){% endif %}</span>
+  <form method="post" action="{% url 'crm:revisar_buzon' %}" class="d-inline">{% csrf_token %}<input type="hidden" name="next" value="{{ volver }}"><button class="btn btn-sm btn-outline-secondary py-0"><i class="bi bi-arrow-repeat"></i> Revisar ahora</button></form>
+</div>{% endif %}

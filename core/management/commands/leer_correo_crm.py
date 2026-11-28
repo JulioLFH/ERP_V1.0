@@ -3,13 +3,16 @@ buzón configurado en CRM › Configuración. Programarlo cada pocos minutos. Lo
 v1.117.10: servir.py lo lanza cada 5 minutos. Una empresa con la clave mal no frena a las demás, y solo escribe en el
 registro cuando entró algún correo o hubo un error (con -v 2, también cuando no hubo nada).
 v1.117.13: los correos que se volvieron oportunidad se mueven a la carpeta del CRM (por defecto «CRM», se crea sola).
-Se trabaja con UID (no con el número de orden) para que mover un correo no cambie a cuál apuntan los demás."""
+Se trabaja con UID (no con el número de orden) para que mover un correo no cambie a cuál apuntan los demás.
+v1.117.18: servir.py lo lanza cada minuto con --programado y cada empresa se revisa según su «Revisar el buzón cada…»
+(por defecto cada minuto). Se guarda la hora y el resultado de cada revisión, y «Revisar ahora» lee en el momento."""
 import base64
 import email
 import imaplib
 import re
 
 from django.core.management.base import BaseCommand
+from django.db.models import Q
 
 from erp import empresas as emp
 
@@ -102,55 +105,126 @@ def mover(imap, uids, destino):
     return True
 
 
+class Lectura:
+    """Resultado de leer el buzón una vez (v1.117.18)."""
+
+    def __init__(self):
+        self.oportunidades = self.solicitudes = 0
+        self.avisos = []      # problemas que no impiden leer (un correo raro, no se pudo mover)
+        self.error = ''       # no se pudo leer el buzón
+        self.ocupado = False  # otra lectura del mismo buzón estaba en curso
+
+    @property
+    def total(self):
+        return self.oportunidades + self.solicitudes
+
+    def resumen(self):
+        if self.ocupado:
+            return 'Ya se estaba revisando el buzón: los correos nuevos aparecen en un momento.'
+        if self.error:
+            return f'No se pudo leer el buzón: {self.error}'[:250]
+        partes = []
+        if self.solicitudes:
+            partes.append(f'{self.solicitudes} solicitud(es) de recojo')
+        if self.oportunidades:
+            partes.append(f'{self.oportunidades} oportunidad(es)')
+        return ('Entraron ' + ' y '.join(partes)) if partes else 'Sin correos nuevos'
+
+
+def leer_buzon(cfg):
+    """Lee los correos sin leer del buzón comercial de la empresa activa: cada uno se vuelve oportunidad del CRM o
+    solicitud de recojo (operador logístico). Guarda la hora y el resultado en la configuración del CRM. Dos lecturas
+    del mismo buzón no corren a la vez (la automática y «Revisar ahora»), para no duplicar correos."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from ventas.crm_web import procesar_correo
+    from ventas.models import ConfigCRM
+    r = Lectura()
+    ahora = timezone.now()
+    libre = ConfigCRM.objects.filter(pk=cfg.pk).filter(
+        Q(correo_leyendo__isnull=True) | Q(correo_leyendo__lt=ahora - timedelta(minutes=3)))
+    if not libre.update(correo_leyendo=ahora):
+        r.ocupado = True
+        return r
+    a_mover = []
+    try:
+        imap = imaplib.IMAP4_SSL(cfg.correo_servidor, cfg.correo_puerto or 993, timeout=60)
+        try:
+            imap.login(cfg.correo_usuario, cfg.correo_clave)
+            imap.select('INBOX')
+            _, ids = imap.uid('SEARCH', None, 'UNSEEN')
+            for uid in (ids[0] or b'').split():
+                _, partes = imap.uid('FETCH', uid, '(RFC822)')
+                try:
+                    hecho = procesar_correo(email.message_from_bytes(partes[0][1]))
+                    if hecho is not None:
+                        if hecho._meta.model_name == 'solicitudrecojo':
+                            r.solicitudes += 1
+                        else:
+                            r.oportunidades += 1
+                        a_mover.append(uid)
+                except Exception as exc:  # noqa: BLE001  (un correo raro no frena a los siguientes)
+                    r.avisos.append(f'un correo no se pudo convertir en oportunidad (queda leído en el buzón): {exc}')
+                imap.uid('STORE', uid, '+FLAGS', '(\\Seen)')
+            if a_mover and (cfg.correo_carpeta or '').strip():
+                try:  # la oportunidad ya está creada: si no se puede mover, el correo queda leído
+                    destino = carpeta_crm(imap, cfg.correo_carpeta.strip())
+                    if not mover(imap, a_mover, destino):
+                        r.avisos.append(f'el servidor no permite mover correos; se copiaron a «{cfg.correo_carpeta}» '
+                                        f'y siguen en la bandeja.')
+                except Exception as exc:  # noqa: BLE001
+                    r.avisos.append(f'los correos no se pudieron mover a la carpeta «{cfg.correo_carpeta}» (quedan '
+                                    f'leídos en la bandeja): {exc}')
+        finally:
+            try:
+                imap.logout()
+            except Exception:  # noqa: BLE001
+                pass
+    except Exception as exc:  # noqa: BLE001  (clave mal, servidor caído)
+        r.error = f'{cfg.correo_usuario} en {cfg.correo_servidor}: {exc}'
+    finally:
+        ConfigCRM.objects.filter(pk=cfg.pk).update(correo_leyendo=None, correo_revisado=timezone.now(),
+                                                   correo_resultado=r.resumen(), correo_error=bool(r.error))
+    return r
+
+
+def toca_revisar(cfg):
+    """v1.117.18: la lectura automática respeta el «Revisar el buzón cada…» de cada empresa."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+    if not cfg.correo_revisado:
+        return True
+    return timezone.now() >= cfg.correo_revisado + timedelta(minutes=cfg.correo_cada or 1) - timedelta(seconds=20)
+
+
 class Command(BaseCommand):
     help = 'Crea oportunidades del CRM con los correos nuevos del buzón comercial.'
 
+    def add_arguments(self, parser):
+        parser.add_argument('--programado', action='store_true',
+                            help='Lectura automática (servir.py): solo las empresas a las que ya les toca según '
+                                 '«Revisar el buzón cada…» del CRM.')
+
     def handle(self, *args, **opciones):
-        from ventas.crm_web import procesar_correo
         from ventas.models import ConfigCRM
         emp.sincronizar(forzar=True)
         for alias in emp.empresas():
             token = emp.activar(alias)
             try:
                 cfg = ConfigCRM.actual()
-                if not (cfg.correo_activo and cfg.correo_servidor and cfg.correo_usuario and cfg.correo_clave):
+                if not cfg.buzon_listo or (opciones.get('programado') and not toca_revisar(cfg)):
                     continue
-                total, a_mover = 0, []
-                try:
-                    imap = imaplib.IMAP4_SSL(cfg.correo_servidor, cfg.correo_puerto or 993, timeout=60)
-                    try:
-                        imap.login(cfg.correo_usuario, cfg.correo_clave)
-                        imap.select('INBOX')
-                        _, ids = imap.uid('SEARCH', None, 'UNSEEN')
-                        for uid in (ids[0] or b'').split():
-                            _, partes = imap.uid('FETCH', uid, '(RFC822)')
-                            try:
-                                if procesar_correo(email.message_from_bytes(partes[0][1])) is not None:
-                                    total += 1
-                                    a_mover.append(uid)
-                            except Exception as exc:  # noqa: BLE001  (un correo raro no frena a los siguientes)
-                                self.stderr.write(f'CRM {alias}: un correo no se pudo convertir en oportunidad '
-                                                  f'(queda leído en el buzón): {exc}')
-                            imap.uid('STORE', uid, '+FLAGS', '(\\Seen)')
-                        if a_mover and (cfg.correo_carpeta or '').strip():
-                            try:  # la oportunidad ya está creada: si no se puede mover, el correo queda leído
-                                destino = carpeta_crm(imap, cfg.correo_carpeta.strip())
-                                if not mover(imap, a_mover, destino):
-                                    self.stderr.write(f'CRM {alias}: el servidor no permite mover correos; se '
-                                                      f'copiaron a «{cfg.correo_carpeta}» y siguen en la bandeja.')
-                            except Exception as exc:  # noqa: BLE001
-                                self.stderr.write(f'CRM {alias}: los correos no se pudieron mover a la carpeta '
-                                                  f'«{cfg.correo_carpeta}» (quedan leídos en la bandeja): {exc}')
-                    finally:
-                        try:
-                            imap.logout()
-                        except Exception:  # noqa: BLE001
-                            pass
-                except Exception as exc:  # noqa: BLE001  (clave mal, servidor caído: sigue con las demás empresas)
-                    self.stderr.write(f'CRM {alias}: no se pudo leer el buzón {cfg.correo_usuario} en '
-                                      f'{cfg.correo_servidor}: {exc}')
+                r = leer_buzon(cfg)
+                for aviso in r.avisos:
+                    self.stderr.write(f'CRM {alias}: {aviso}')
+                if r.error:  # clave mal, servidor caído: sigue con las demás empresas
+                    self.stderr.write(f'CRM {alias}: no se pudo leer el buzón {r.error}')
                     continue
-                if total or opciones.get('verbosity', 1) > 1:
-                    self.stdout.write(f'CRM {alias}: {total} oportunidad(es) desde el correo.')
+                if r.total or opciones.get('verbosity', 1) > 1:
+                    self.stdout.write(f'CRM {alias}: {r.total} oportunidad(es) desde el correo'
+                                      + (f' ({r.solicitudes} solicitud(es) de recojo)' if r.solicitudes else '') + '.')
             finally:
                 emp.restaurar(token)
