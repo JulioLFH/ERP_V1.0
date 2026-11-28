@@ -54,8 +54,8 @@ ACCIONES = {
                   ('anular', 'Anular guías', True),
                   ('garita', 'Registrar ingresos y salidas en garita', False),
                   ('ver_montos', 'Ver montos de la mercadería en garita (OC, guías)', True)],
-    'operador_logistico': [('operar', 'Escanear y confirmar en el celular: recojo, ingreso al almacén, llegada y '
-                                      'entrega', False),
+    'operador_logistico': [('operar', 'Escanear y confirmar en el celular: recojo, llegada a destino, custodia, '
+                                      'salida a reparto y entrega', False),
                            ('planificar', 'Solicitudes de recojo, tablero por destino, guías consolidadas y transporte '
                                           'tercero', False),
                            ('configurar', 'Clientes del servicio logístico, maestro de estados y configuración', True)],
@@ -419,7 +419,10 @@ RUTAS = {
     'operador_logistico:movil_salida': 'operador_logistico.operar',
     'operador_logistico:solicitud_nueva': 'operador_logistico.planificar',
     **{f'operador_logistico:{n}': {'POST': 'operador_logistico.planificar'}
-       for n in ('solicitud', 'guia', 'planificacion', 'consolidado', 'rutas', 'operadores_recojo')},
+       for n in ('solicitud', 'guia', 'planificacion', 'consolidado', 'rutas', 'operadores_recojo',
+                 'operadores_destino')},
+    # v1.117.23: la factura de lo acumulado es un comprobante de venta
+    'operador_logistico:facturacion': {'POST': 'ventas.emitir'},
     **{f'operador_logistico:{n}': {'POST': 'operador_logistico.configurar'}
        for n in ('clientes', 'cliente', 'estados', 'configuracion')},
     'proyectos:nuevo': 'proyectos.gestionar', 'proyectos:editar': 'proyectos.gestionar',

@@ -301,8 +301,6 @@ class FlujoTest(Base):
         srv.mover_guia(g3, aqp, self.admin)  # logística decide moverla
         self.assertEqual(GuiaCliente.objects.get(numero='3').consolidado, aqp)
         srv.mover_guia(GuiaCliente.objects.get(numero='3'), tru, self.admin)
-        # ingreso al almacén por escaneo
-        srv.registrar_ingreso(operador, f'{RUC_CLIENTE}|09|EG01|2')
         # consolidada con sus guías como relacionadas
         with self.assertRaises(srv.ErrorOperador):
             srv.emitir_consolidada(aqp, self.admin, llegada_ubigeo='040101', llegada_direccion='Agencia AQP')
@@ -346,8 +344,7 @@ class FlujoTest(Base):
         # bitácora: quién, cuándo, cómo y cuánto estuvo en el estado anterior
         b = BitacoraEstado.objects.filter(guia=g).order_by('fecha', 'id')
         self.assertEqual([x.estado.codigo for x in b],
-                         ['ATENDIDO', 'CONFIRMADO', 'EN_CUSTODIA', 'EN_TRAYECTO', 'POR_ENTREGAR', 'EN_REPARTO',
-                          'ENTREGADO'])
+                         ['ATENDIDO', 'CONFIRMADO', 'EN_TRAYECTO', 'POR_ENTREGAR', 'EN_REPARTO', 'ENTREGADO'])
         self.assertEqual(b.filter(estado__codigo='CONFIRMADO').get().origen, 'ESCANEO')
         self.assertIsNotNone(b.last().segundos_anterior)
 
@@ -393,7 +390,7 @@ class PantallasTest(Base):
                              ('guias', []), ('guia', [GuiaCliente.objects.get().pk]), ('planificacion', []),
                              ('consolidados', []), ('consolidado', [grupo.pk]), ('bitacora', []), ('costos', []),
                              ('clientes', []), ('cliente', [self.cliente.pk]), ('estados', []), ('configuracion', []),
-                             ('movil', [])):
+                             ('movil', []), ('rutas', []), ('operadores_destino', [])):
             r = self.client.get(reverse(f'operador_logistico:{nombre}', args=args))
             self.assertEqual(r.status_code, 200, nombre)
         srv.confirmar_grupo(grupo)

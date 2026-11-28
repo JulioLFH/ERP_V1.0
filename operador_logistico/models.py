@@ -41,7 +41,8 @@ class ConfigOperador(models.Model):
                                         help_text='Por confirmar con Go: una por destinatario o una por cliente')
     # v1.117.15: rutas de recojo
     base_direccion = models.CharField('Punto de partida de las rutas de recojo', max_length=250, blank=True,
-                                      help_text='Dirección del almacén de Go (sale de aquí y vuelve aquí)')
+                                      help_text='Dirección de la base de Go: ahí termina la ruta de recojo y la carga se '
+                                                'entrega a la agencia o al transportista (no es almacén)')
     base_latitud = models.DecimalField('Latitud del punto de partida', max_digits=9, decimal_places=6, null=True,
                                        blank=True, help_text='Ej. -12.046374 (en Google Maps: clic derecho sobre el '
                                                              'lugar y copiar las coordenadas)')
@@ -73,11 +74,12 @@ class EstadoLogistico(models.Model):
                                                                        'correo con su XML)'),
         'CONFIRMADO': ('Confirmado', '#76bd04', 'bi-qr-code-scan', 'con', False, 2,
                        'El operador escanea el QR de la guía en el recojo'),
-        'EN_CUSTODIA': ('En custodia', '#a61414', 'bi-building', 'cus', False, 3, 'El bulto entra al almacén de Go'),
-        'EN_TRAYECTO': ('En trayecto', '#FFCE00', 'bi-truck', 'tra', False, 4,
-                        'Se emite la guía consolidada y sale con el transporte'),
-        'POR_ENTREGAR': ('Por entregar', '#d26000', 'bi-geo-alt', 'pen', False, 5,
+        'EN_TRAYECTO': ('En trayecto', '#FFCE00', 'bi-truck', 'tra', False, 3,
+                        'Se emite la guía consolidada y sale con el transporte (no hay almacén de Go: sale del recojo)'),
+        'POR_ENTREGAR': ('Por entregar', '#d26000', 'bi-geo-alt', 'pen', False, 4,
                          'El operador de destino escanea el QR de la guía consolidada y toma la foto del recibo'),
+        'EN_CUSTODIA': ('En custodia', '#a61414', 'bi-house-door', 'cus', False, 5,
+                        'Llegó a destino y queda en la casa del operador de destino hasta salir a reparto'),
         'EN_REPARTO': ('En reparto', '#0de00d', 'bi-signpost-split', 'rep', False, 6,
                        'Sale a reparto con la guía del último tramo hacia la ubicación del cliente'),
         'ENTREGADO': ('Entregado', '#0074a4', 'bi-check2-circle', 'ent', False, 7, 'Prueba de entrega con foto y DNI'),
@@ -150,6 +152,10 @@ class ClienteLogistico(models.Model):
                                           help_text='Vacía: se aprende sola en el primer recojo (GPS del celular)')
     almacen_longitud = models.DecimalField('Longitud del almacén', max_digits=9, decimal_places=6, null=True,
                                            blank=True)
+    dia_corte = models.PositiveSmallIntegerField(
+        'Día de corte de facturación', default=0,
+        help_text='Día del mes en que se le factura lo acumulado (1 a 31; 31 = fin de mes). 0 = sin día fijo: se '
+                  'factura cuando logística lo decida.')
 
     class Meta:
         verbose_name = 'cliente del servicio logístico'
@@ -360,6 +366,9 @@ class Consolidado(models.Model):
     longitud = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     hoja_reparto = models.ForeignKey('distribucion.HojaReparto', on_delete=models.SET_NULL, null=True, blank=True,
                                      related_name='+')
+    operador_destino = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                         related_name='consolidados_destino', verbose_name='Operador de destino',
+                                         help_text='Quien recibe el despacho en destino y entrega o guarda en custodia')
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -429,6 +438,10 @@ class GuiaCliente(models.Model):
     estado_desde = models.DateTimeField(default=timezone.now)
     consolidado = models.ForeignKey(Consolidado, on_delete=models.SET_NULL, null=True, blank=True,
                                     related_name='guias')
+    operador_destino = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+                                         blank=True, related_name='guias_destino',
+                                         verbose_name='Operador de destino',
+                                         help_text='v1.117.23: se define al planificar el recojo')
     ultimo_tramo = models.ForeignKey('logistica.GuiaRemision', on_delete=models.SET_NULL, null=True, blank=True,
                                      related_name='guias_cliente', verbose_name='Guía del último tramo')
     recogida_en = models.DateTimeField(null=True, blank=True)
@@ -539,3 +552,54 @@ class RegistroCeibaGO(models.Model):
 
     def __str__(self):
         return f'{self.get_tipo_display()} · {self.pedido or "sin pedido"}'
+
+
+class OperadorDestino(models.Model):
+    """v1.117.23: quién recibe en cada destino. No hay almacén de Go: la carga sale del recojo con la agencia o el
+    transportista y, al llegar, el operador de destino la entrega o la guarda en custodia en su casa. Al cargar la guía
+    se le propone el operador de su provincia (o el de todo el departamento) y logística lo cambia al planificar."""
+    departamento = models.CharField(max_length=60, help_text='En mayúsculas, como sale del ubigeo: AREQUIPA')
+    provincia = models.CharField(max_length=60, blank=True, help_text='Vacía = todo el departamento')
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='destinos_operador',
+                                verbose_name='Operador')
+    direccion = models.CharField('Dirección donde guarda (custodia)', max_length=250, blank=True)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['departamento', 'provincia', 'id']
+        verbose_name = 'operador de destino'
+        verbose_name_plural = 'operadores de destino'
+
+    def __str__(self):
+        lugar = f'{self.provincia} ({self.departamento})' if self.provincia else self.departamento
+        return f'{lugar}: {self.usuario.get_full_name() or self.usuario.username}'
+
+    @classmethod
+    def para(cls, departamento, provincia=''):
+        """El operador de la provincia o, si no hay, el de todo el departamento (o None)."""
+        if not departamento:
+            return None
+        qs = cls.objects.filter(activo=True, departamento=departamento.upper(), usuario__is_active=True)
+        fila = qs.filter(provincia=(provincia or '').upper()).first() if provincia else None
+        fila = fila or qs.filter(provincia='').first()
+        return fila.usuario if fila else None
+
+
+class FacturaAcumulada(models.Model):
+    """v1.117.23: factura de lo acumulado de un cliente a una fecha de corte: junta sus cotizaciones aprobadas aún sin
+    facturar en un solo comprobante (queda registrado; se envía a SUNAT desde Ventas)."""
+    venta = models.OneToOneField('ventas.Venta', on_delete=models.CASCADE, related_name='acumulado_logistico')
+    cliente = models.ForeignKey('core.Tercero', on_delete=models.PROTECT, related_name='+')
+    corte = models.DateField('Fecha de corte')
+    cotizaciones = models.ManyToManyField('ventas.Cotizacion', related_name='facturas_acumuladas')
+    creado = models.DateTimeField(auto_now_add=True)
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='+', editable=False)
+
+    class Meta:
+        ordering = ['-corte', '-id']
+        verbose_name = 'factura de lo acumulado'
+        verbose_name_plural = 'facturas de lo acumulado'
+
+    def __str__(self):
+        return f'{self.venta} · corte {self.corte:%d/%m/%Y}'

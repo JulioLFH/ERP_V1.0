@@ -1,9 +1,10 @@
 """Flujo de Go Just In Time: cada escaneo o foto cambia el estado de la guía del cliente y queda en la bitácora.
 
 Canales → Solicitud (Asignado) → Recojo con QR guía por guía (Confirmado; la solicitud pasa a Atendido con la última) →
-Ingreso al almacén (En custodia) → Planificación por destino → Guía consolidada (En trayecto) → Transporte tercero →
-Llegada con QR y foto del recibo (Por entregar) → Guía del último tramo (En reparto) → Entrega con foto, DNI y firma
-(Entregado)."""
+Planificación por destino (operador de destino de cada guía) → Guía consolidada (En trayecto) → Transporte tercero →
+Llegada con QR y foto del recibo (Por entregar) → sale a reparto con la guía del último tramo (En reparto) o queda en
+custodia en la casa del operador de destino (En custodia) hasta salir → Entrega con foto, DNI y firma (Entregado).
+v1.117.23: no hay almacén de Go: del recojo la carga va directo al transporte; la custodia solo existe en destino."""
 import hashlib
 import re
 from datetime import date, datetime, time, timedelta
@@ -19,9 +20,11 @@ from .models import (BitacoraEstado, ClienteLogistico, ConfigOperador, Consolida
 
 D0 = Decimal('0')
 # orden del flujo normal (para no retroceder por un escaneo repetido)
-FLUJO = ['ATENDIDO', 'CONFIRMADO', 'EN_CUSTODIA', 'EN_TRAYECTO', 'POR_ENTREGAR', 'EN_REPARTO', 'ENTREGADO']
-PASOS = {'RECOJO': 'Recojo en el almacén del cliente', 'INGRESO': 'Ingreso al almacén de Go',
-         'LLEGADA': 'Llegada a destino', 'ENTREGA': 'Entrega al destinatario'}
+FLUJO = ['ATENDIDO', 'CONFIRMADO', 'EN_TRAYECTO', 'POR_ENTREGAR', 'EN_CUSTODIA', 'EN_REPARTO', 'ENTREGADO']
+PASOS = {'RECOJO': 'Recojo en el almacén del cliente', 'LLEGADA': 'Llegada a destino',
+         'REPARTO': 'Salida a reparto (desde custodia)', 'ENTREGA': 'Entrega al destinatario'}
+# v1.117.23: al recibir el despacho en destino, el operador elige qué pasa con la carga
+AL_LLEGAR = {'REPARTO': 'Sale a reparto al cliente', 'CUSTODIA': 'Queda en custodia en mi casa'}
 MAX_LISTA = 15
 
 
@@ -198,6 +201,14 @@ def _datos_xml(guia, datos):
         setattr(guia, campo, datos[campo])
     guia.poner_destino()
     guia.datos_completos = True
+    _proponer_operador(guia)
+
+
+def _proponer_operador(guia):
+    """v1.117.23: con el destino conocido, el operador de destino de su provincia o departamento (si no tiene)."""
+    if guia.operador_destino_id is None and guia.departamento:
+        from .models import OperadorDestino
+        guia.operador_destino = OperadorDestino.para(guia.departamento, guia.provincia)
 
 
 @transaction.atomic
@@ -263,6 +274,7 @@ def _datos_qr(guia, datos):
         if datos.get(campo):
             setattr(guia, campo, datos[campo])
     guia.poner_destino()
+    _proponer_operador(guia)
 
 
 def _leer_sunat(lectura):
@@ -448,30 +460,73 @@ def solicitud_en_recojo(usuario):
     return ultima.solicitud if ultima else None
 
 
+# ---------------------------------------------------------------- planificación por destino
+def asignar_grupo(guia):
+    """La guía recogida entra sola al grupo abierto de su destino (departamento y provincia) y de su operador de
+    destino, de cualquier cliente."""
+    if guia.consolidado_id or not guia.departamento:
+        return None
+    provincia = guia.provincia or guia.departamento
+    grupo = Consolidado.objects.filter(departamento=guia.departamento, provincia=provincia, estado='ARMANDO',
+                                       operador_destino_id=guia.operador_destino_id).order_by('pk').first()
+    if grupo is None:
+        grupo = Consolidado.objects.create(departamento=guia.departamento, provincia=provincia,
+                                           operador_destino_id=guia.operador_destino_id)
+    guia.consolidado = grupo
+    guia.save(update_fields=['consolidado'])
+    return grupo
+
+
+def _anular_si_vacio(grupo):
+    if grupo is not None and grupo.estado == 'ARMANDO' and not grupo.guias.exists():
+        grupo.estado = 'ANULADO'
+        grupo.save(update_fields=['estado'])
+
+
+def _nombre(u):
+    return (u.get_full_name() or u.username) if u is not None else 'sin operador'
+
+
 @transaction.atomic
-def registrar_ingreso(usuario, qr='', guia_id=None, latitud=None, longitud=None, ahora=None):
-    """El bulto entra al almacén de Go: En custodia."""
-    guia, _, origen = _guia_de_qr(qr, guia_id)
-    if guia.estado.codigo == 'EN_CUSTODIA' or _posicion(guia.estado.codigo) > _posicion('EN_CUSTODIA'):
-        raise ErrorOperador(f'Esta guía ya está en el almacén ({guia.estado.nombre}).', repetida=True)
-    if guia.estado.codigo != 'CONFIRMADO':
-        raise ErrorOperador('Esta guía todavía no se recogió en el almacén del cliente.')
-    cambiar_estado(guia, 'EN_CUSTODIA', usuario, origen, 'Ingresó al almacén de Go', latitud, longitud, ahora)
+def cambiar_operador_destino(guia, operador, usuario=None):
+    """v1.117.23: logística define (al armar la ruta de recojo o después) quién recibe la guía en destino. Si la guía
+    ya está en un grupo abierto de otro operador, pasa al grupo de su destino con el operador nuevo."""
+    if guia.consolidado_id and not guia.consolidado.abierto:
+        raise ErrorOperador('La guía ya viaja: cambie el operador de destino de su despacho.')
+    if guia.consolidado_id and guia.consolidado.estado == 'CONFIRMADO' and \
+            guia.consolidado.operador_destino_id != (operador.pk if operador else None):
+        raise ErrorOperador(f'El grupo {guia.consolidado.numero} ya está confirmado: cambie el operador del grupo en '
+                            f'el tablero por destino.')
+    if guia.operador_destino_id == (operador.pk if operador else None):
+        return guia
+    anterior = guia.operador_destino
+    guia.operador_destino = operador
+    guia.save(update_fields=['operador_destino'])
+    BitacoraEstado.objects.create(guia=guia, de=guia.estado.nombre, a=guia.estado.nombre, estado=guia.estado,
+                                  usuario=_usuario(usuario), origen='PANTALLA',
+                                  detalle=f'Operador de destino: {_nombre(anterior)} → {_nombre(operador)}')
+    if guia.consolidado_id and guia.consolidado.estado == 'ARMANDO':
+        viejo = guia.consolidado
+        guia.consolidado = None
+        guia.save(update_fields=['consolidado'])
+        asignar_grupo(guia)
+        _anular_si_vacio(viejo)
     return guia
 
 
-# ---------------------------------------------------------------- planificación por destino
-def asignar_grupo(guia):
-    """La guía recogida entra sola al grupo abierto de su destino (departamento y provincia), de cualquier cliente."""
-    if guia.consolidado_id or not guia.departamento:
-        return None
-    grupo = Consolidado.objects.filter(departamento=guia.departamento, provincia=guia.provincia or guia.departamento,
-                                       estado='ARMANDO').order_by('pk').first()
-    if grupo is None:
-        grupo = Consolidado.objects.create(departamento=guia.departamento,
-                                           provincia=guia.provincia or guia.departamento)
-    guia.consolidado = grupo
-    guia.save(update_fields=['consolidado'])
+@transaction.atomic
+def asignar_operador_destino(grupo, operador, usuario=None):
+    """El operador de destino de un despacho (y de todas sus guías) mientras aún no se recibe en destino."""
+    if grupo.estado not in ('ARMANDO', 'CONFIRMADO', 'EN_TRAYECTO'):
+        raise ErrorOperador(f'El despacho {grupo.numero} ya se recibió en destino.')
+    grupo.operador_destino = operador
+    grupo.save(update_fields=['operador_destino'])
+    for g in grupo.guias.select_related('estado').exclude(operador_destino=operador):
+        g.operador_destino = operador
+        g.save(update_fields=['operador_destino'])
+        BitacoraEstado.objects.create(guia=g, de=g.estado.nombre, a=g.estado.nombre, estado=g.estado,
+                                      usuario=_usuario(usuario), origen='PANTALLA',
+                                      detalle=f'Operador de destino del despacho {grupo.numero}: {_nombre(operador)}')
     return grupo
 
 
@@ -482,7 +537,7 @@ def tablero():
                                                                                       'pk'):
         guias = list(g.guias.select_related('estado', 'cliente').order_by('creado'))
         grupos.append((g, guias))
-    sin_destino = GuiaCliente.objects.filter(consolidado__isnull=True, estado__codigo__in=('CONFIRMADO', 'EN_CUSTODIA')) \
+    sin_destino = GuiaCliente.objects.filter(consolidado__isnull=True, estado__codigo='CONFIRMADO') \
         .select_related('estado', 'cliente')
     return grupos, list(sin_destino)
 
@@ -492,25 +547,24 @@ def mover_guia(guia, grupo, usuario=None):
     """Logística mueve una guía a otro grupo (o la saca a uno nuevo con su mismo destino)."""
     if guia.consolidado_id and not guia.consolidado.abierto:
         raise ErrorOperador('La guía ya viaja en una guía consolidada emitida.')
-    if _posicion(guia.estado.codigo) < _posicion('CONFIRMADO') or _posicion(guia.estado.codigo) > \
-            _posicion('EN_CUSTODIA'):
-        raise ErrorOperador('Solo se planifican las guías recogidas (Confirmado o En custodia).')
+    if guia.estado.codigo != 'CONFIRMADO':
+        raise ErrorOperador('Solo se planifican las guías recogidas que aún no viajan (Confirmado).')
     if grupo is None:
         if not guia.departamento:
             raise ErrorOperador('La guía no tiene destino: espere su XML o complete su punto de llegada.')
         grupo = Consolidado.objects.create(departamento=guia.departamento,
-                                           provincia=guia.provincia or guia.departamento)
+                                           provincia=guia.provincia or guia.departamento,
+                                           operador_destino_id=guia.operador_destino_id)
     if not grupo.abierto:
         raise ErrorOperador(f'El grupo {grupo.numero} ya no está abierto.')
     anterior = guia.consolidado
     guia.consolidado = grupo
-    guia.save(update_fields=['consolidado'])
+    guia.operador_destino_id = grupo.operador_destino_id  # quien recibe es el operador del grupo
+    guia.save(update_fields=['consolidado', 'operador_destino'])
     BitacoraEstado.objects.create(guia=guia, de=guia.estado.nombre, a=guia.estado.nombre, estado=guia.estado,
                                   usuario=_usuario(usuario), origen='PANTALLA',
                                   detalle=f'Movida de {anterior.numero if anterior else "sin grupo"} a {grupo.numero}')
-    if anterior is not None and anterior.estado == 'ARMANDO' and not anterior.guias.exists():
-        anterior.estado = 'ANULADO'
-        anterior.save(update_fields=['estado'])
+    _anular_si_vacio(anterior)
     return grupo
 
 
@@ -627,10 +681,7 @@ def emitir_consolidada(grupo, usuario=None, agencia=None, llegada_ubigeo='', lle
     grupo.llegada_ubigeo, grupo.llegada_direccion, grupo.estado = llegada_ubigeo, llegada_direccion[:250], 'EN_TRAYECTO'
     grupo.save()
     ahora = timezone.now()
-    for g in guias:
-        if g.estado.codigo == 'CONFIRMADO':  # no pasó por el escaneo de ingreso: se registra el paso
-            cambiar_estado(g, 'EN_CUSTODIA', usuario, 'SISTEMA', 'Ingreso al almacén registrado al consolidar',
-                           ahora=ahora)
+    for g in guias:  # v1.117.23: sin almacén de Go, del recojo pasa directo a En trayecto
         cambiar_estado(g, 'EN_TRAYECTO', usuario, 'PANTALLA', f'Guía consolidada {gr.numero_completo}', ahora=ahora)
     _enviar_si_automatico(gr)
     return gr
@@ -690,10 +741,14 @@ def _consolidado_de_qr(qr, consolidado_id):
 
 
 @transaction.atomic
-def registrar_llegada(usuario, qr='', consolidado_id=None, foto=None, latitud=None, longitud=None, ahora=None):
+def registrar_llegada(usuario, qr='', consolidado_id=None, foto=None, latitud=None, longitud=None, ahora=None,
+                      destino='REPARTO'):
     """El operador de destino escanea el QR de la consolidada (o de la del transportista) y toma la foto del recibo:
-    todas las guías del grupo pasan a Por entregar y Ceiba genera la guía del último tramo (En reparto)."""
+    todas las guías del grupo pasan a Por entregar. v1.117.23: el operador elige si sale a reparto (Ceiba genera la
+    guía del último tramo: En reparto) o si queda en custodia en su casa (En custodia) hasta salir a reparto."""
     ahora = ahora or timezone.now()
+    if destino not in AL_LLEGAR:
+        raise ErrorOperador('Elija si sale a reparto o queda en custodia.')
     grupo, origen = _consolidado_de_qr(qr, consolidado_id)
     if grupo.estado in ('EN_DESTINO', 'CERRADO'):
         raise ErrorOperador(f'El despacho {grupo.numero} ya se recibió.', repetida=True)
@@ -706,24 +761,59 @@ def registrar_llegada(usuario, qr='', consolidado_id=None, foto=None, latitud=No
     sustento = adjuntar(grupo, foto, _usuario(usuario), 'Foto del recibo en la llegada a destino')
     grupo.estado, grupo.recibido_en, grupo.recibido_por = 'EN_DESTINO', ahora, _usuario(usuario)
     grupo.latitud, grupo.longitud = _coord(latitud), _coord(longitud)
+    if grupo.operador_destino_id is None and _usuario(usuario) is not None:
+        grupo.operador_destino = usuario
     grupo.save()
     guias = list(grupo.guias.select_related('estado'))
     for g in guias:
         cambiar_estado(g, 'POR_ENTREGAR', usuario, 'FOTO' if origen == 'ESCANEO' else origen,
                        f'Recepción en destino del consolidado {grupo.numero}', latitud, longitud, ahora)
-    generar_ultimo_tramo(grupo, usuario, sustento.archivo, ahora)
+    if destino == 'CUSTODIA':
+        quien = _nombre(_usuario(usuario) or grupo.operador_destino)
+        for g in guias:
+            cambiar_estado(g, 'EN_CUSTODIA', usuario, 'PANTALLA', f'Queda en custodia en la casa de {quien}',
+                           latitud, longitud, ahora)
+    else:
+        generar_ultimo_tramo(grupo, usuario, sustento.archivo, ahora)
     return grupo
 
 
-def generar_ultimo_tramo(grupo, usuario=None, foto_recibo=None, ahora=None):
+def _foto_recibo(grupo):
+    from core.sustentos import de
+    s = de(grupo).order_by('pk').first()
+    return s.archivo if s else None
+
+
+@transaction.atomic
+def registrar_reparto(usuario, qr='', guia_id=None, latitud=None, longitud=None, ahora=None):
+    """v1.117.23: la guía sale de la custodia (casa del operador de destino) a reparto: Ceiba genera su guía del
+    último tramo (con las de su mismo destinatario que también están en custodia) y pasa a En reparto."""
+    ahora = ahora or timezone.now()
+    guia, _, _ = _guia_de_qr(qr, guia_id)
+    if guia.estado.codigo in ('EN_REPARTO', 'ENTREGADO'):
+        raise ErrorOperador(f'La guía {guia.numero_completo} ya salió a reparto ({guia.estado.nombre}).',
+                            repetida=True)
+    if guia.estado.codigo != 'EN_CUSTODIA':
+        raise ErrorOperador('Esta guía no está en custodia en destino.')
+    juntas = [guia]
+    if ConfigOperador.actual().ultimo_tramo_por == 'DESTINATARIO' and guia.consolidado_id:
+        juntas += list(guia.consolidado.guias.filter(
+            estado__codigo='EN_CUSTODIA', ultimo_tramo__isnull=True, destinatario_doc=guia.destinatario_doc,
+            llegada_ubigeo=guia.llegada_ubigeo, llegada_direccion=guia.llegada_direccion).exclude(pk=guia.pk))
+    emitidas = generar_ultimo_tramo(guia.consolidado, usuario, _foto_recibo(guia.consolidado), ahora, guias=juntas)
+    return guia, emitidas
+
+
+def generar_ultimo_tramo(grupo, usuario=None, foto_recibo=None, ahora=None, guias=None):
     """Guía de la agencia de destino a la ubicación del cliente, con la guía del cliente, la consolidada y la del
-    transportista como relacionadas y la foto del recibo adjunta."""
+    transportista como relacionadas y la foto del recibo adjunta. `guias`: solo esas (las que salen de custodia)."""
     from core.models import Empresa
     from core.sustentos import vincular
     cfg = ConfigOperador.actual()
     empresa = Empresa.actual()
     grupos = {}
-    for g in grupo.guias.select_related('estado').filter(ultimo_tramo__isnull=True):
+    lista = guias if guias is not None else grupo.guias.select_related('estado').filter(ultimo_tramo__isnull=True)
+    for g in lista:
         clave = (g.destinatario_doc, g.llegada_ubigeo, g.llegada_direccion) if cfg.ultimo_tramo_por == 'DESTINATARIO' \
             else (g.pk,)
         grupos.setdefault(clave, []).append(g)
@@ -775,8 +865,7 @@ def registrar_entrega(usuario, qr='', guia_id=None, foto=None, dni='', nombre=''
     guia, _, origen = _guia_de_qr(qr, guia_id)
     if guia.estado.codigo == 'ENTREGADO':
         raise ErrorOperador('Esta guía ya fue entregada.', repetida=True)
-    if guia.estado.codigo not in ('POR_ENTREGAR', 'EN_REPARTO'):
-        raise ErrorOperador('Esta guía todavía no llegó a destino.')
+    _puede_entregarse(guia)
     dni = solo_digitos(dni)
     if foto is None:
         raise ErrorOperador('Falta la foto de la entrega.')
@@ -811,6 +900,14 @@ def registrar_entrega(usuario, qr='', guia_id=None, foto=None, dni='', nombre=''
     return guia
 
 
+def _puede_entregarse(guia):
+    if guia.estado.codigo == 'EN_CUSTODIA':
+        raise ErrorOperador('Esta guía está en custodia: primero «Salida a reparto (desde custodia)» para emitir su '
+                            'guía del último tramo.')
+    if guia.estado.codigo not in ('POR_ENTREGAR', 'EN_REPARTO'):
+        raise ErrorOperador('Esta guía todavía no llegó a destino.')
+
+
 def _cerrar_si_entregado(grupo):
     if grupo is not None and grupo.estado == 'EN_DESTINO' and \
             not grupo.guias.exclude(estado__codigo='ENTREGADO').exists():
@@ -833,7 +930,7 @@ def verificar(usuario, paso, qr='', ident=None):
         if grupo.estado != 'EN_TRAYECTO':
             raise ErrorOperador('Este despacho todavía no salió (falta su guía consolidada).')
         return {'titulo': f'Despacho a {grupo.destino}', 'detalle': f'{grupo.numero} · {grupo.guias.count()} guía(s)',
-                'foto': PIDE_FOTO['LLEGADA'], 'dni': False}
+                'foto': PIDE_FOTO['LLEGADA'], 'dni': False, 'opciones': AL_LLEGAR}
     guia, lectura, _ = _guia_de_qr(qr, ident, permitir_nueva=paso == 'RECOJO')
     if guia is None:  # recojo de una guía que aún no está en Ceiba: se crea al confirmar
         cliente = _tercero_por_ruc(lectura.ruc)
@@ -846,16 +943,18 @@ def verificar(usuario, paso, qr='', ident=None):
     codigo = guia.estado.codigo
     if paso == 'RECOJO' and _posicion(codigo) >= _posicion('CONFIRMADO'):
         raise _ya_recogida(guia)
-    if paso == 'INGRESO':
-        if _posicion(codigo) >= _posicion('EN_CUSTODIA'):
-            raise ErrorOperador(f'Esta guía ya está en el almacén ({guia.estado.nombre}).', repetida=True)
-        if codigo != 'CONFIRMADO':
-            raise ErrorOperador('Esta guía todavía no se recogió en el almacén del cliente.')
+    if paso == 'REPARTO':
+        if codigo in ('EN_REPARTO', 'ENTREGADO'):
+            raise ErrorOperador(f'La guía {guia.numero_completo} ya salió a reparto ({guia.estado.nombre}).',
+                                repetida=True)
+        if codigo != 'EN_CUSTODIA':
+            raise ErrorOperador('Esta guía no está en custodia en destino.')
+        return {'titulo': guia.destinatario_nombre or 'Destinatario', 'detalle': f'Guía {guia.numero_completo} · '
+                f'{guia.llegada_direccion[:60]}', 'foto': '', 'dni': False}
     if paso == 'ENTREGA':
         if codigo == 'ENTREGADO':
             raise ErrorOperador('Esta guía ya fue entregada.', repetida=True)
-        if codigo not in ('POR_ENTREGAR', 'EN_REPARTO'):
-            raise ErrorOperador('Esta guía todavía no llegó a destino.')
+        _puede_entregarse(guia)
         return {'titulo': guia.destinatario_nombre or 'Destinatario', 'detalle': f'Guía {guia.numero_completo} · '
                 f'{guia.llegada_direccion[:60]}', 'foto': PIDE_FOTO['ENTREGA'], 'dni': True}
     return {'titulo': guia.emisor_nombre or guia.cliente.nombre,
@@ -863,18 +962,23 @@ def verificar(usuario, paso, qr='', ident=None):
                        f'{f" · {guia.destino}" if guia.destino else ""}', 'foto': '', 'dni': False}
 
 
-def registrar(usuario, paso, qr='', ident=None, foto=None, dni='', firma='', latitud=None, longitud=None, ahora=None):
+def registrar(usuario, paso, qr='', ident=None, foto=None, dni='', firma='', latitud=None, longitud=None, ahora=None,
+              destino=''):
     """Confirma el paso del celular. Devuelve el texto que se le muestra al operador."""
     if paso == 'RECOJO':
         g = registrar_recojo(usuario, qr, ident, latitud, longitud, ahora)
         progreso = progreso_recojo(g.solicitud) if g.solicitud_id else ''
         return f'Recogida: guía {g.numero_completo}' + (f' · {progreso}' if progreso else '')
-    if paso == 'INGRESO':
-        g = registrar_ingreso(usuario, qr, ident, latitud, longitud, ahora)
-        return f'En custodia: guía {g.numero_completo}'
     if paso == 'LLEGADA':
-        c = registrar_llegada(usuario, qr, ident, foto, latitud, longitud, ahora)
-        return f'Recibido: {c.guias.count()} guía(s) del despacho {c.numero}'
+        destino = destino or 'REPARTO'
+        c = registrar_llegada(usuario, qr, ident, foto, latitud, longitud, ahora, destino)
+        n = c.guias.count()
+        return f'Recibido: {n} guía(s) del despacho {c.numero} · ' + (
+            'quedan en custodia en su casa' if destino == 'CUSTODIA' else 'salen a reparto')
+    if paso == 'REPARTO':
+        g, emitidas = registrar_reparto(usuario, qr, ident, latitud, longitud, ahora)
+        guia_ut = f' · guía del último tramo {emitidas[0].numero_completo}' if emitidas else ''
+        return f'Sale a reparto: guía {g.numero_completo}{guia_ut}'
     if paso == 'ENTREGA':
         g = registrar_entrega(usuario, qr, ident, foto, dni, '', firma, latitud, longitud, ahora)
         return f'Entregada: guía {g.numero_completo}'
@@ -904,19 +1008,21 @@ def pendientes(usuario, paso):
         return [{'id': g.pk, 'titulo': g.emisor_nombre or g.cliente.nombre, 'detalle':
                  parada(g) + f'Guía {g.numero_completo} · {g.bultos} bulto(s)', 'qr': g.qr_texto, 'serie': g.serie,
                  'numero': g.numero} for g in qs[:MAX_LISTA]]
-    if paso == 'INGRESO':
-        qs = GuiaCliente.objects.filter(estado__codigo='CONFIRMADO').order_by('-recogida_en')
-        return [{'id': g.pk, 'titulo': g.emisor_nombre or g.cliente.nombre, 'detalle': f'Guía {g.numero_completo} · '
-                 f'{g.destino or "sin destino"}', 'qr': g.qr_texto, 'serie': g.serie, 'numero': g.numero}
-                for g in qs.select_related('cliente')[:MAX_LISTA]]
+    suyo = Q(operador_destino=usuario) | Q(operador_destino__isnull=True)
     if paso == 'LLEGADA':
-        qs = Consolidado.objects.filter(estado='EN_TRAYECTO').select_related('guia').order_by('creado')
+        qs = Consolidado.objects.filter(estado='EN_TRAYECTO').filter(suyo).select_related('guia').order_by('creado')
         return [{'id': c.pk, 'titulo': f'Despacho a {c.destino}', 'detalle': f'{c.numero} · guía '
                  f'{c.guia.numero_completo if c.guia_id else ""} · {c.guias.count()} guía(s)', 'qr': c.qr_texto,
                  'serie': c.guia.serie if c.guia_id else '', 'numero': str(int(c.guia.numero)) if c.guia_id else ''}
                 for c in qs[:MAX_LISTA]]
+    if paso == 'REPARTO':
+        qs = GuiaCliente.objects.filter(estado__codigo='EN_CUSTODIA').filter(suyo).order_by('estado_desde')
+        return [{'id': g.pk, 'titulo': g.destinatario_nombre or 'Destinatario', 'detalle':
+                 f'{g.llegada_direccion[:60]} · guía {g.numero_completo}', 'qr': g.qr_texto, 'serie': g.serie,
+                 'numero': g.numero} for g in qs[:MAX_LISTA]]
     if paso == 'ENTREGA':
-        qs = GuiaCliente.objects.filter(estado__codigo__in=('POR_ENTREGAR', 'EN_REPARTO')).order_by('estado_desde')
+        qs = GuiaCliente.objects.filter(estado__codigo__in=('POR_ENTREGAR', 'EN_REPARTO')).filter(suyo) \
+            .order_by('estado_desde')
         return [{'id': g.pk, 'titulo': g.destinatario_nombre or 'Destinatario', 'detalle':
                  f'{g.llegada_direccion[:60]} · guía {g.numero_completo}', 'qr': g.qr_texto, 'serie': g.serie,
                  'numero': g.numero} for g in qs[:MAX_LISTA]]

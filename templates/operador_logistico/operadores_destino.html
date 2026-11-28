@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Operadores de destino{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-2">
+  <h1 class="page-title mb-0">Operadores de destino</h1>
+  <div class="d-flex gap-2"><a href="{% url 'operador_logistico:rutas' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-signpost-2"></i> Rutas de recojo</a><a href="{% url 'operador_logistico:planificacion' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-signpost-split"></i> Tablero por destino</a></div>
+</div>
+<p class="small text-muted">No hay almacén de Go: la carga sale del recojo con la agencia o el transportista. En cada destino la recibe su operador, que la entrega al cliente o la guarda en custodia en su casa hasta salir a reparto. Al cargar una guía se le propone el operador de su provincia o, si no hay, el de todo su departamento; logística lo cambia al armar la ruta de recojo o en el tablero por destino.</p>
+<div class="card"><div class="table-responsive"><table class="table table-sm mb-0 small align-middle">
+  <thead><tr><th>Departamento</th><th>Provincia</th><th>Operador</th><th>Dirección donde guarda (custodia)</th><th></th></tr></thead>
+  <tbody>{% for f in filas %}<tr><td>{{ f.departamento }}</td><td>{{ f.provincia|default:'Todo el departamento' }}</td><td>{{ f.usuario.get_full_name|default:f.usuario.username }}</td><td>{{ f.direccion|default:'—' }}</td>
+    <td class="text-end">{% if planificar %}<form method="post">{% csrf_token %}<input type="hidden" name="accion" value="quitar"><input type="hidden" name="fila" value="{{ f.pk }}"><button class="btn btn-sm btn-outline-danger" data-confirmar="¿Quitar este operador de destino?" aria-label="Quitar"><i class="bi bi-x-lg"></i></button></form>{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="5" class="text-muted">Aún no hay operadores de destino: agréguelos abajo.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if planificar %}<div class="card-footer"><form method="post" class="row g-2 align-items-end small">{% csrf_token %}<input type="hidden" name="accion" value="guardar">
+  <div class="col-md-3"><label class="form-label mb-1" for="od-dep">Departamento</label><select id="od-dep" name="departamento" class="form-select form-select-sm" required><option value="">—</option>{% for d in departamentos %}<option>{{ d }}</option>{% endfor %}</select></div>
+  <div class="col-md-3"><label class="form-label mb-1" for="od-prov">Provincia (opcional)</label><input id="od-prov" name="provincia" list="od-provincias" class="form-control form-control-sm" placeholder="Todo el departamento"><datalist id="od-provincias">{% for p in provincias %}<option value="{{ p }}">{% endfor %}</datalist></div>
+  <div class="col-md-3"><label class="form-label mb-1" for="od-op">Operador</label><select id="od-op" name="operador" class="form-select form-select-sm" required><option value="">—</option>{% for u in operadores %}<option value="{{ u.pk }}">{{ u.get_full_name|default:u.username }}</option>{% endfor %}</select></div>
+  <div class="col-md-3"><label class="form-label mb-1" for="od-dir">Dirección donde guarda</label><input id="od-dir" name="direccion" class="form-control form-control-sm" maxlength="250"></div>
+  <div class="col-12"><button class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> Agregar</button> <span class="text-muted">Solo aparecen los usuarios con permiso «Operador logístico · operar».</span></div>
+</form></div>{% endif %}</div>
+{% endblock %}

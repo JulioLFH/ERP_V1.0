@@ -5,7 +5,7 @@
   <h1 class="page-title mb-0">Operadores de recojo</h1>
   <a href="{% url 'operador_logistico:rutas' %}" class="btn btn-sm btn-outline-primary"><i class="bi bi-signpost-2"></i> Ruta de recojo</a>
 </div>
-<p class="small text-muted mb-2">La ruta de recojo se programa desde la dirección de cada operador: «Sugerir rutas» le da a cada uno la ruta más cercana a su punto de partida y ordena las paradas saliendo de ahí; el recorrido termina en el almacén de Go. Con latitud y longitud el punto es exacto; con solo el distrito se usa su centro. El operador también puede guardarlo desde la app del celular («Guardar mi ubicación como punto de partida»). Aparecen los usuarios que pueden usar la app del operador.</p>
+<p class="small text-muted mb-2">La ruta de recojo se programa desde la dirección de cada operador: «Sugerir rutas» le da a cada uno la ruta más cercana a su punto de partida y ordena las paradas saliendo de ahí; el recorrido termina en la base de Go, donde la carga se entrega a la agencia o al transportista. Con latitud y longitud el punto es exacto; con solo el distrito se usa su centro. El operador también puede guardarlo desde la app del celular («Guardar mi ubicación como punto de partida»). Aparecen los usuarios que pueden usar la app del operador.</p>
 <div class="row g-3">
 {% for x in filas %}{% with f=x.form %}
   <div class="col-lg-6 col-xxl-4">

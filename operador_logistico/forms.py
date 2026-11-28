@@ -65,14 +65,21 @@ class ClienteLogisticoForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = ClienteLogistico
         fields = ['servicio_logistico', 'almacen_direccion', 'almacen_ubigeo', 'almacen_referencia', 'contacto',
-                  'almacen_latitud', 'almacen_longitud']
+                  'almacen_latitud', 'almacen_longitud', 'dia_corte']
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['dia_corte'].required = False  # v1.117.23: vacío = sin día fijo
         if self.instance.pk:
             autorizados = list(self.instance.autorizados.all())
             self.initial['correos'] = '\n'.join(a.valor for a in autorizados if a.tipo == 'CORREO')
             self.initial['celulares'] = '\n'.join(a.valor for a in autorizados if a.tipo == 'CELULAR')
+
+    def clean_dia_corte(self):
+        dia = self.cleaned_data.get('dia_corte') or 0
+        if dia > 31:
+            raise forms.ValidationError('El día de corte va de 1 a 31 (31 = fin de mes); 0 = sin día fijo.')
+        return dia
 
     @staticmethod
     def _lineas(texto):

@@ -4,8 +4,8 @@ La sugerencia toma las solicitudes de recojo pendientes del día (Asignado, sin 
 sin fecha), las agrupa por zona (Norte, Centro, Este, Sur, Callao) según el distrito del almacén del cliente y abre
 otra ruta al pasar la capacidad de la unidad (kg, bultos o paradas). v1.117.16: la ruta se programa desde la dirección
 del operador: cada ruta va al operador libre que vive más cerca y sus paradas se ordenan por cercanía saliendo de su
-casa (vecino más cercano); el recorrido termina en el almacén de Go, donde la carga queda en custodia. Sin operadores
-con dirección, la ruta sale del almacén de Go. Logística la ajusta a mano y el operador la ve en el celular con el
+casa (vecino más cercano); el recorrido termina en la base de Go, donde la carga se entrega a la agencia o al transportista (no hay almacén). Sin operadores
+con dirección, la ruta sale de la base de Go. Logística la ajusta a mano y el operador la ve en el celular con el
 botón de Google Maps.
 
 Dónde está cada almacén, sin servicios de mapas pagados:
@@ -81,7 +81,7 @@ def zona_de(ubigeo):
 
 
 def base():
-    """(latitud, longitud) del almacén de Go o None."""
+    """(latitud, longitud) de la base de Go o None."""
     cfg = ConfigOperador.actual()
     if cfg.base_latitud is not None and cfg.base_longitud is not None:
         return (cfg.base_latitud, cfg.base_longitud)
@@ -110,7 +110,7 @@ def salida_de(usuario):
 
 
 def origen(ruta):
-    """Punto de partida de la ruta: la casa del operador asignado o, si no tiene dirección, el almacén de Go."""
+    """Punto de partida de la ruta: la casa del operador asignado o, si no tiene dirección, la base de Go."""
     o = salida_de(ruta.operador) if ruta.operador_id else None
     if o:
         return o
@@ -199,7 +199,8 @@ def detalle(sol, perfil=None):
     bultos, kg = carga(sol)
     ubigeo = sol.almacen_ubigeo or (perfil.almacen_ubigeo if perfil else '')
     return {'sol': sol, 'lat': lat, 'lon': lon, 'fuente': fuente, 'bultos': bultos, 'kg': kg,
-            'distrito': distrito(ubigeo), 'zona': zona_de(ubigeo)}
+            'distrito': distrito(ubigeo), 'zona': zona_de(ubigeo),
+            'guias': list(sol.guias.select_related('estado', 'operador_destino').order_by('serie', 'numero'))}
 
 
 def _ordenar(items, desde):
@@ -347,7 +348,7 @@ def mover(sol, paso):
 
 
 def ordenar_por_cercania(ruta):
-    """Vuelve a ordenar las paradas pendientes por cercanía saliendo de la casa del operador (o del almacén de Go); las
+    """Vuelve a ordenar las paradas pendientes por cercanía saliendo de la casa del operador (o de la base de Go); las
     ya recogidas quedan primero y el orden sigue desde la última."""
     _editable(ruta)
     perfiles = {p.tercero_id: p for p in ClienteLogistico.objects.all()}
@@ -429,8 +430,8 @@ def _almacen_go():
 
 
 def enlace_google(ruta, detalles=None):
-    """Recorrido en Google Maps: sale de la casa del operador (o del almacén de Go), pasa por las paradas pendientes en
-    orden y termina en el almacén de Go, donde la carga queda en custodia. Google abre hasta 10 paradas: con más, el
+    """Recorrido en Google Maps: sale de la casa del operador (o de la base de Go), pasa por las paradas pendientes en
+    orden y termina en la base de Go, donde se entrega al transporte. Google abre hasta 10 paradas: con más, el
     enlace lleva las primeras."""
     detalles = detalles if detalles is not None else [detalle(s) for s in ruta.paradas_en_orden()]
     puntos = [_lugar(d) for d in detalles if d['sol'].estado == 'ASIGNADO'][:MAX_GOOGLE]

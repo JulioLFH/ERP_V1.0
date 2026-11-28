@@ -7,7 +7,7 @@
   var D = JSON.parse(document.getElementById('datos-app').textContent);
   var $ = function (id) { return document.getElementById(id); };
   var MAX_LADO = 1600;
-  var estado = { paso: null, qr: '', id: null, foto: null, gps: null, info: null };
+  var estado = { paso: null, qr: '', id: null, foto: null, gps: null, info: null, destino: '' };
 
   // ---------------------------------------------------------------- pantallas
   function ir(id) {
@@ -217,8 +217,26 @@
     $('confirmar').classList.toggle('oculto', !ok);
     $('tomar-foto').textContent = pide.foto || 'Tomar foto';
     estado.foto = null; $('vista-foto').style.display = 'none'; $('dni').value = ''; limpiarFirma();
+    pintarLlegada(ok && estado.paso === 'LLEGADA');
     ir('p-resultado');
     if (pide.foto) setTimeout(function () { try { $('foto').click(); } catch (e) {} }, 400);  // se abre sola
+  }
+
+  // v1.117.23: al recibir el despacho en destino, ¿sale a reparto o queda en custodia en la casa del operador?
+  function pintarLlegada(mostrar) {
+    var cont = $('al-llegar'); cont.innerHTML = ''; estado.destino = '';
+    cont.classList.toggle('oculto', !mostrar);
+    if (!mostrar) return;
+    Object.keys(D.al_llegar || {}).forEach(function (clave, i) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'grande sec'; b.textContent = D.al_llegar[clave];
+      b.addEventListener('click', function () {
+        estado.destino = clave;
+        cont.querySelectorAll('button').forEach(function (x) { x.classList.toggle('elegido', x === b); });
+      });
+      cont.appendChild(b);
+      if (i === 0) b.click();  // por defecto: sale a reparto
+    });
   }
 
   function coincideLocal(qr, item) {
@@ -317,7 +335,8 @@
       id_local: String(Date.now()) + Math.random().toString(16).slice(2, 8), paso: estado.paso, qr: estado.qr,
       id: estado.id || '', dni: dni, firma: info.dni && firmado ? firma.toDataURL('image/png') : '',
       latitud: estado.gps ? estado.gps.lat : '', longitud: estado.gps ? estado.gps.lng : '',
-      cuando: new Date().toISOString(), foto: estado.foto || null, titulo: $('resultado').querySelector('.titulo').textContent
+      cuando: new Date().toISOString(), foto: estado.foto || null, titulo: $('resultado').querySelector('.titulo').textContent,
+      destino: estado.paso === 'LLEGADA' ? estado.destino : ''
     };
     $('confirmar').disabled = true;
     enviar(registro).then(function (j) {
@@ -336,13 +355,14 @@
   });
   function despues(ok) {
     $('pide-foto').classList.add('oculto'); $('pide-dni').classList.add('oculto'); $('confirmar').classList.add('oculto');
+    $('al-llegar').classList.add('oculto');
     $('otra-vez').textContent = ok ? 'Escanear la siguiente' : 'Volver a escanear';
     cargarLista(estado.paso);
   }
 
   function formulario(r) {
     var f = new FormData();
-    ['id_local', 'paso', 'qr', 'id', 'dni', 'firma', 'latitud', 'longitud', 'cuando'].forEach(function (k) { f.append(k, r[k] || ''); });
+    ['id_local', 'paso', 'qr', 'id', 'dni', 'firma', 'latitud', 'longitud', 'cuando', 'destino'].forEach(function (k) { f.append(k, r[k] || ''); });
     if (r.foto) f.append('foto', r.foto, 'foto.jpg');
     return f;
   }

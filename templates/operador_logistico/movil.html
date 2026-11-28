@@ -40,6 +40,8 @@ label{display:block;font-size:22px;font-weight:700;margin:8px 0}
 .item small{display:block;font-size:19px;color:var(--m);margin-top:4px}
 .nota{font-size:18px;color:var(--m)}
 .oculto{display:none!important}
+#al-llegar{display:grid;gap:10px;margin:14px 0}
+#al-llegar button.elegido{outline:4px solid var(--ok,#1e7a50);background:#e8f5ee}
 #confirmar:not(.oculto)~.terminar-recojo,#confirmar:not(.oculto)~.terminar-nota{display:none!important}
 .ruta{margin-bottom:22px;border-bottom:3px solid var(--b);padding-bottom:8px}
 a.grande{text-decoration:none}
@@ -101,6 +103,7 @@ a.grande{text-decoration:none}
       <canvas id="firma"></canvas>
       <button class="enlace" id="borrar-firma" type="button">Borrar la firma</button>
     </div>
+    <div id="al-llegar" class="oculto"></div>
     <button class="grande verde" id="confirmar" type="button">Confirmar</button>
     <button class="grande sec" id="otra-vez" type="button">Volver a escanear</button>
     <button class="grande sec oculto terminar-recojo" type="button"></button>

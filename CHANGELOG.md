@@ -3,6 +3,14 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.23 — 28/11/2026 · Operador logístico: destino sin almacén y facturación acumulada
+- **Ya no hay almacén de Go.** Del recojo la guía pasa directo a la agencia o al transportista: se quitó el paso «Ingreso al almacén de Go» del celular y del tablero por destino. La ruta de recojo termina en la base de Go, donde se entrega la carga al transporte.
+- **El destino se planifica desde el recojo.** En Ruta de recojo, debajo de cada parada, se ve a qué destino va cada guía y se elige qué **operador de destino** la recibe. Al cargar la guía se propone solo el operador de su provincia o, si no hay, el de todo su departamento (nueva página **Planificación › Operadores de destino**). Las guías se agrupan por destino y por operador; en el Tablero por destino cada grupo muestra y deja cambiar su operador.
+- **Al llegar a destino, el operador elige:** «Sale a reparto al cliente» (se genera la guía del último tramo, como antes) o «Queda en custodia en mi casa» (estado **En custodia**). Desde la custodia, el paso nuevo **Salida a reparto** del celular genera la guía del último tramo; una guía en custodia no se entrega sin salir a reparto. Cada operador ve en el celular solo los despachos y guías que le tocan (o los que no tienen operador).
+- La solicitud de recojo muestra en sus guías la columna «Recibe en destino».
+- **Facturación acumulada** (Operador logístico › Facturación acumulada): junta las cotizaciones y órdenes de pedido **aprobadas** de cada cliente del servicio logístico, aún sin facturar, y registra **una factura por cliente** con todas sus líneas (las que no tienen producto salen como «Servicio de transporte de carga», detracción 4 %). Las cotizaciones pasan a «Atendido / Facturado» y quedan ligadas a la factura.
+- En la ficha logística del cliente hay un **día de corte de facturación** (1 a 31; 31 = fin de mes): propone la fecha de corte y marca a quién le toca facturar. La fecha se puede cambiar antes de generar; lo aprobado después del corte queda para el siguiente. Generar las facturas pide el permiso «Ventas · emitir comprobantes». La factura queda registrada: se envía a SUNAT desde Ventas › Comprobantes.
+
 ## v1.117.22 — 28/11/2026 · Operador logístico: vuelven los botones de la app del celular
 - En la v1.117.20 la app del operador quedó sin los botones de los pasos («Recojo en el almacén del cliente», «Ingreso al almacén de Go», etc.): un texto mal cortado en el mensaje de «Terminar recojo» impedía que la pantalla cargara. Corregido; la app vuelve a mostrar los pasos y el recojo guía por guía.
 

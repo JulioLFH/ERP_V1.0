@@ -106,7 +106,7 @@ def solicitud(request, pk):
         return redirect('operador_logistico:solicitud', pk)
     from django.contrib.auth.models import User
     return render(request, 'operador_logistico/solicitud.html', {
-        'sol': sol, 'guias': sol.guias.select_related('estado', 'consolidado'),
+        'sol': sol, 'guias': sol.guias.select_related('estado', 'consolidado', 'operador_destino'),
         'bitacora': sol.bitacora.select_related('usuario'),
         'operadores': User.objects.filter(is_active=True).order_by('username'),
         'planificar': puede(request.user, 'operador_logistico.planificar'), **_recojo_en_curso(request.user, sol),
@@ -196,19 +196,31 @@ def planificacion(request):
                                             request.user)
                 messages.success(request, f'Grupo {grupo.numero} confirmado: ya puede emitir su guía consolidada.')
                 return redirect('operador_logistico:consolidado', grupo.pk)
-            elif accion == 'custodia':
-                n = 0
-                for g in GuiaCliente.objects.filter(pk__in=request.POST.getlist('guias'), estado__codigo='CONFIRMADO'):
-                    srv.cambiar_estado(g, 'EN_CUSTODIA', request.user, 'PANTALLA', 'Ingreso al almacén (logística)')
-                    n += 1
-                messages.success(request, f'{n} guía(s) en custodia.')
+            elif accion == 'operador':  # v1.117.23: quién recibe el despacho en destino
+                grupo = get_object_or_404(Consolidado, pk=request.POST.get('grupo') or 0)
+                operador = _operador_post(request)
+                srv.asignar_operador_destino(grupo, operador, request.user)
+                messages.success(request, f'{grupo.numero}: operador de destino {srv._nombre(operador)}.')
         except srv.ErrorOperador as exc:
             _error(request, exc)
         return redirect('operador_logistico:planificacion')
+    from . import rutas as rr
     grupos, sin_destino = srv.tablero()
     return render(request, 'operador_logistico/planificacion.html', {
         'grupos': grupos, 'sin_destino': sin_destino, 'abiertos': [g for g, _ in grupos],
-        'planificar': puede(request.user, 'operador_logistico.planificar')})
+        'planificar': puede(request.user, 'operador_logistico.planificar'), 'operadores': rr.operadores()})
+
+
+def _operador_post(request, campo='operador'):
+    from django.contrib.auth.models import User
+    from . import rutas as rr
+    valor = request.POST.get(campo) or ''
+    if not valor:
+        return None
+    operador = User.objects.filter(pk=valor if valor.isdigit() else 0, is_active=True).first()
+    if operador is None or operador not in rr.operadores():
+        raise srv.ErrorOperador('Elija un operador con permiso para la app del celular.')
+    return operador
 
 
 @login_required
@@ -423,6 +435,11 @@ def rutas(request):
                 rr.quitar(sol)
             elif accion in ('subir', 'bajar') and sol is not None:
                 rr.mover(sol, -1 if accion == 'subir' else 1)
+            elif accion == 'operador_destino':  # v1.117.23: destino planificado desde el recojo
+                guia = get_object_or_404(GuiaCliente, pk=P.get('guia') or 0)
+                operador = _operador_post(request)
+                srv.cambiar_operador_destino(guia, operador, request.user)
+                messages.success(request, f'Guía {guia.numero_completo}: recibe en destino {srv._nombre(operador)}.')
             elif ruta is None:
                 raise rr.ErrorRuta('Elija la ruta.')
             elif accion == 'ordenar':
@@ -440,7 +457,7 @@ def rutas(request):
                 numero = ruta.numero
                 rr.eliminar(ruta)
                 messages.success(request, f'Ruta {numero} deshecha: sus solicitudes quedan sin ruta.')
-        except rr.ErrorRuta as exc:
+        except (rr.ErrorRuta, srv.ErrorOperador) as exc:
             _error(request, exc)
         return redirect(f"{request.path}?fecha={fecha.isoformat()}")
     perfiles = {p.tercero_id: p for p in ClienteLogistico.objects.all()}
@@ -505,3 +522,82 @@ def operadores_recojo(request):
         filas.append({'u': u, 'form': form, 'salida': rr.salida(f)})
     return render(request, 'operador_logistico/operadores_recojo.html', {
         'filas': filas, 'planificar': puede(request.user, 'operador_logistico.planificar')})
+
+
+@login_required
+def operadores_destino(request):
+    """v1.117.23: quién recibe en cada destino (departamento o provincia). Al cargar la guía se le propone el operador
+    de su provincia o, si no hay, el de su departamento; logística lo cambia al armar la ruta de recojo."""
+    from core import ubigeo
+    from . import rutas as rr
+    from .models import OperadorDestino
+    planificar = puede(request.user, 'operador_logistico.planificar')
+    if request.method == 'POST':
+        if not planificar:
+            raise PermissionDenied
+        P = request.POST
+        try:
+            if P.get('accion') == 'quitar':
+                OperadorDestino.objects.filter(pk=P.get('fila') or 0).delete()
+                messages.success(request, 'Operador de destino quitado.')
+            else:
+                departamento = (P.get('departamento') or '').strip().upper()
+                provincia = (P.get('provincia') or '').strip().upper()
+                operador = _operador_post(request)
+                if not departamento or operador is None:
+                    raise srv.ErrorOperador('Elija el departamento y el operador.')
+                fila, creada = OperadorDestino.objects.update_or_create(
+                    departamento=departamento, provincia=provincia, usuario=operador,
+                    defaults={'direccion': (P.get('direccion') or '').strip()[:250], 'activo': True})
+                messages.success(request, f'{fila}: {"agregado" if creada else "actualizado"}.')
+        except srv.ErrorOperador as exc:
+            _error(request, exc)
+        return redirect('operador_logistico:operadores_destino')
+    lugares = {}
+    for dep, prov, _ in ubigeo.tabla().values():
+        lugares.setdefault(dep.upper(), set()).add(prov.upper())
+    return render(request, 'operador_logistico/operadores_destino.html', {
+        'filas': OperadorDestino.objects.select_related('usuario'), 'operadores': rr.operadores(),
+        'departamentos': sorted(lugares), 'provincias': sorted({p for ps in lugares.values() for p in ps}),
+        'planificar': planificar})
+
+
+@login_required
+def facturacion(request):
+    """v1.117.23: acumulador de órdenes. Las cotizaciones aprobadas de cada cliente del servicio logístico se juntan
+    hasta su fecha de corte y se facturan en un solo comprobante por cliente (queda registrado; se envía desde Ventas)."""
+    from datetime import date
+
+    from . import facturacion as fac
+    from .models import FacturaAcumulada
+    hoy = timezone.localdate()
+    hasta = min(_fecha_get(request.POST.get('hasta') or request.GET.get('hasta')), hoy)
+    emitir = puede(request.user, 'ventas.emitir')
+    if request.method == 'POST':
+        if not emitir:
+            raise PermissionDenied
+        filas = []
+        for clave in request.POST.getlist('clientes'):
+            tercero_id, _, moneda = clave.partition('-')
+            cliente = Tercero.objects.filter(pk=tercero_id if tercero_id.isdigit() else 0).first()
+            if cliente is None:
+                continue
+            try:
+                corte = date.fromisoformat(request.POST.get(f'corte_{clave}') or '')
+            except ValueError:
+                corte = hasta
+            filas.append((cliente, moneda, min(corte, hoy)))
+        if not filas:
+            messages.error(request, 'Marque al menos un cliente.')
+        else:
+            ventas, errores = fac.facturar_varios(filas, request.user)
+            if ventas:
+                numeros = ', '.join(f'{v.serie}-{v.numero}' for v in ventas)
+                messages.success(request, f'{len(ventas)} factura(s) registrada(s): {numeros}. Envíelas a SUNAT '
+                                          f'desde Ventas › Comprobantes.')
+            for cliente, error in errores:
+                messages.error(request, f'{cliente.nombre}: {error}')
+        return redirect(f"{request.path}?hasta={hasta.isoformat()}")
+    return render(request, 'operador_logistico/facturacion.html', {
+        'hasta': hasta, 'hoy': hoy, 'filas': fac.resumen(hasta), 'emitir': emitir,
+        'recientes': FacturaAcumulada.objects.select_related('venta', 'cliente').prefetch_related('cotizaciones')[:20]})

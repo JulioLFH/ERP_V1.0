@@ -42,8 +42,8 @@
 </div>
 <div class="card mt-3"><div class="card-header"><i class="bi bi-qr-code"></i> Guías del cliente ({{ guias|length }})</div>
 <div class="table-responsive"><table class="table table-sm mb-0 small">
-  <thead><tr><th>Guía</th><th>Destinatario</th><th>Destino</th><th class="num">Bultos</th><th class="num">Peso</th><th>Cargada desde</th><th>Estado</th></tr></thead>
-  <tbody>{% for g in guias %}<tr><td><a href="{% url 'operador_logistico:guia' g.pk %}">{{ g.numero_completo }}</a>{% if not g.datos_completos %} <span class="badge text-bg-warning">datos pendientes</span>{% endif %}</td><td>{{ g.destinatario_nombre }}</td><td>{{ g.destino }}</td><td class="num">{{ g.bultos }}</td><td class="num">{{ g.peso|floatformat:2 }} {{ g.unidad_peso }}</td><td>{{ g.get_origen_datos_display }}</td><td>{% include 'operador_logistico/_estado.html' with e=g.estado %}</td></tr>{% empty %}<tr><td colspan="7" class="text-muted">Aún sin guías: llegan con el XML del correo o al escanear el QR en el recojo.</td></tr>{% endfor %}</tbody>
+  <thead><tr><th>Guía</th><th>Destinatario</th><th>Destino</th><th>Recibe en destino</th><th class="num">Bultos</th><th class="num">Peso</th><th>Cargada desde</th><th>Estado</th></tr></thead>
+  <tbody>{% for g in guias %}<tr><td><a href="{% url 'operador_logistico:guia' g.pk %}">{{ g.numero_completo }}</a>{% if not g.datos_completos %} <span class="badge text-bg-warning">datos pendientes</span>{% endif %}</td><td>{{ g.destinatario_nombre }}</td><td>{{ g.destino }}</td><td>{% firstof g.operador_destino.get_full_name g.operador_destino.username '—' %}</td><td class="num">{{ g.bultos }}</td><td class="num">{{ g.peso|floatformat:2 }} {{ g.unidad_peso }}</td><td>{{ g.get_origen_datos_display }}</td><td>{% include 'operador_logistico/_estado.html' with e=g.estado %}</td></tr>{% empty %}<tr><td colspan="8" class="text-muted">Aún sin guías: llegan con el XML del correo o al escanear el QR en el recojo.</td></tr>{% endfor %}</tbody>
 </table></div></div>
 {% include 'core/_sustentos.html' with objeto=sol solo_lectura=True %}
 {% include 'operador_logistico/_bitacora.html' %}

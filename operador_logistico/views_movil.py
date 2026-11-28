@@ -29,6 +29,7 @@ def movil(request):
         'usuario': request.user.get_full_name() or request.user.username,
         'pasos': [{'clave': k, 'nombre': v} for k, v in srv.PASOS.items()],
         'pide_foto': srv.PIDE_FOTO,
+        'al_llegar': srv.AL_LLEGAR,  # v1.117.23: al recibir en destino, a reparto o a custodia
         'puede': puede(request.user, 'operador_logistico.operar'),
         'urls': {'pendientes': reverse('operador_logistico:movil_pendientes'),
                  'verificar': reverse('operador_logistico:movil_verificar'),
@@ -99,7 +100,7 @@ def registrar(request):
     try:
         mensaje = srv.registrar(request.user, P.get('paso', ''), P.get('qr', ''), _ident(request),
                                 request.FILES.get('foto'), P.get('dni', ''), P.get('firma', ''), P.get('latitud'),
-                                P.get('longitud'), _cuando(P.get('cuando')))
+                                P.get('longitud'), _cuando(P.get('cuando')), P.get('destino', ''))
     except srv.ErrorOperador as exc:
         # un envío repetido (se reintentó sin señal) ya quedó registrado: para el celular está bien
         return _json({'ok': exc.repetida, 'repetida': exc.repetida, 'mensaje': str(exc), 'id_local': P.get('id_local'),

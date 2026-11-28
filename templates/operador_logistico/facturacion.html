@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block title %}Facturación acumulada{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-2">
+  <h1 class="page-title mb-0">Facturación acumulada</h1>
+  <form method="get" class="d-flex gap-1 align-items-center">
+    <label for="f-hasta" class="small text-nowrap">Aprobadas hasta</label>
+    <input type="date" name="hasta" id="f-hasta" value="{{ hasta|date:'Y-m-d' }}" max="{{ hoy|date:'Y-m-d' }}" class="form-control form-control-sm">
+    <button class="btn btn-sm btn-outline-primary">Ver</button>
+  </form>
+</div>
+<p class="small text-muted mb-2">Las cotizaciones y órdenes de pedido aprobadas de los clientes del servicio logístico se acumulan y se facturan juntas: una factura por cliente con todas sus líneas. El día de corte de la ficha del cliente propone la fecha de corte y marca a quién le toca; puede cambiar la fecha antes de generar. Las líneas sin producto salen como «Servicio de transporte de carga» (detracción 4 %). La factura queda registrada en Ventas: se envía a SUNAT desde allí.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="hasta" value="{{ hasta|date:'Y-m-d' }}">
+<div class="card"><div class="table-responsive"><table class="table table-sm mb-0 small align-middle">
+  <thead><tr><th></th><th>Cliente</th><th>Día de corte</th><th>Fecha de corte</th><th>Cotizaciones aprobadas</th><th class="num">Total</th></tr></thead>
+  <tbody>{% for f in filas %}<tr>
+    <td><input type="checkbox" class="form-check-input" name="clientes" value="{{ f.clave }}" id="c-{{ f.clave }}" aria-label="Facturar a {{ f.cliente.nombre }}"{% if f.sugerido %} checked{% endif %}{% if not emitir %} disabled{% endif %}></td>
+    <td><label for="c-{{ f.clave }}">{{ f.cliente.nombre }}</label>{% if f.moneda != 'PEN' %} <span class="badge text-bg-secondary">{{ f.moneda }}</span>{% endif %}<div class="text-muted">{{ f.cliente.numero_doc }}{% if f.cliente.dias_credito %} · crédito {{ f.cliente.dias_credito }} días{% endif %}</div></td>
+    <td>{% if f.dia_corte %}{% if f.dia_corte >= 31 %}Fin de mes{% else %}Día {{ f.dia_corte }}{% endif %}{% if f.sugerido %} <span class="badge text-bg-success">toca facturar</span>{% endif %}{% else %}<span class="text-muted">sin día fijo</span>{% endif %}{% if f.perfil %} · <a href="{% url 'operador_logistico:cliente' f.cliente.pk %}">cambiar</a>{% endif %}</td>
+    <td><input type="date" name="corte_{{ f.clave }}" value="{{ f.corte|date:'Y-m-d' }}" max="{{ hoy|date:'Y-m-d' }}" class="form-control form-control-sm" aria-label="Fecha de corte de {{ f.cliente.nombre }}"></td>
+    <td>{% for c in f.cotizaciones %}<a href="{% url 'ventas:cot_detalle' c.pk %}"{% if c.fecha > f.corte %} class="text-muted" title="Posterior a su fecha de corte: queda para el siguiente corte"{% endif %}>{{ c.numero }}</a> <span class="text-muted">{{ c.fecha|date:'d/m' }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+    <td class="num">{{ f.simbolo }} {{ f.total|floatformat:2 }}</td></tr>
+  {% empty %}<tr><td colspan="6" class="text-muted">No hay cotizaciones aprobadas sin facturar hasta el {{ hasta|date:'d/m/Y' }}.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if filas and emitir %}<div class="card-footer d-flex flex-wrap gap-2 align-items-center"><button class="btn btn-sm btn-primary" data-confirmar="¿Registrar una factura por cada cliente marcado con sus cotizaciones aprobadas hasta su fecha de corte?"><i class="bi bi-receipt"></i> Generar facturas</button><span class="small text-muted">Solo entran las cotizaciones con fecha hasta la fecha de corte de cada cliente.</span></div>{% elif filas %}<div class="card-footer small text-muted">Para generar las facturas necesita el permiso «Ventas · emitir comprobantes».</div>{% endif %}
+</div></form>
+{% if recientes %}<h2 class="h6 mt-4">Últimas facturas de lo acumulado</h2>
+<div class="card"><div class="table-responsive"><table class="table table-sm mb-0 small">
+  <thead><tr><th>Factura</th><th>Cliente</th><th>Corte</th><th>Cotizaciones</th><th class="num">Total</th></tr></thead>
+  <tbody>{% for a in recientes %}<tr><td><a href="{% url 'ventas:detalle' a.venta.pk %}">{{ a.venta.serie }}-{{ a.venta.numero }}</a></td><td>{{ a.cliente.nombre }}</td><td>{{ a.corte|date:'d/m/Y' }}</td><td>{% for c in a.cotizaciones.all %}{{ c.numero }}{% if not forloop.last %}, {% endif %}{% endfor %}</td><td class="num">{{ a.venta.simbolo }} {{ a.venta.total|floatformat:2 }}</td></tr>{% endfor %}</tbody>
+</table></div></div>{% endif %}
+{% endblock %}

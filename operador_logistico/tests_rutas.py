@@ -165,9 +165,9 @@ class RutaDesdeElOperadorTest(BaseRutas):
         self.assertEqual(self.sol(self.sol_olivos).operador, ana)
         g = rr.enlace_google(norte)
         self.assertIn('origin=-11.940000%2C-77.060000', g)
-        self.assertIn('destination=-12.046400%2C-77.042800', g)  # termina en el almacén de Go
+        self.assertIn('destination=-12.046400%2C-77.042800', g)  # termina en la base de Go
         self.assertIn('origin=Santiago%20de%20Surco%2C%20Lima%2C%20Per%C3%BA', rr.enlace_google(sur))
-        self.assertEqual(rr.origen(callao)['fuente'], 'go')  # sin operador: sale del almacén de Go
+        self.assertEqual(rr.origen(callao)['fuente'], 'go')  # sin operador: sale de la base de Go
         # un operador con ruta abierta ese día ya no recibe otra
         nueva = self.otra('20100000014', 'Comas Dos SAC', '150110')
         rr.sugerir(self.hoy)
@@ -176,7 +176,7 @@ class RutaDesdeElOperadorTest(BaseRutas):
     def test_asignar_reordena_saliendo_de_la_casa_del_operador(self):
         rr.sugerir(self.hoy)
         norte = RutaRecojo.objects.get(zona='Norte')
-        self.assertEqual(self.zonas()['Norte'], [self.sol_olivos.pk, self.sol_comas.pk])  # desde el almacén de Go
+        self.assertEqual(self.zonas()['Norte'], [self.sol_olivos.pk, self.sol_comas.pk])  # desde la base de Go
         ana = self.operador('ana', latitud=D('-11.940000'), longitud=D('-77.060000'), placa='ab-123')
         rr.asignar(norte, ana, '')
         norte.refresh_from_db()
