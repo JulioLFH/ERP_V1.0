@@ -14,6 +14,7 @@ from core.models import Tercero
 from core.permisos import puede
 
 from . import servicios as srv
+from .cotizacion import cotizacion_de
 from .forms import (ClienteLogisticoForm, ConfigForm, EmitirForm, EstadoForm, SolicitudForm, TransportistaForm)
 from .xml_guias import ErrorXML
 from .models import (BitacoraEstado, ClienteLogistico, ConfigOperador, Consolidado, EstadoLogistico, GuiaCliente,
@@ -108,7 +109,8 @@ def solicitud(request, pk):
         'sol': sol, 'guias': sol.guias.select_related('estado', 'consolidado'),
         'bitacora': sol.bitacora.select_related('usuario'),
         'operadores': User.objects.filter(is_active=True).order_by('username'),
-        'planificar': puede(request.user, 'operador_logistico.planificar'), **_recojo_en_curso(request.user, sol)})
+        'planificar': puede(request.user, 'operador_logistico.planificar'), **_recojo_en_curso(request.user, sol),
+        'cotizacion': cotizacion_de(sol)})
 
 
 def _puede_terminar(usuario):

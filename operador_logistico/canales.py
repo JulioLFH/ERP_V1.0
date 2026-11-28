@@ -150,6 +150,12 @@ def al_crm(sol, origen, texto, email='', telefono=''):
         o = sol.oportunidad
         o.notas = f'{o.notas}\n---\nOtro mensaje por {medio}:\n{texto}'.strip()[:10000]
         o.save(update_fields=['notas'])
+        from .cotizacion import al_cargar_guia, cotizacion_de, crear_borrador
+        if cotizacion_de(sol) is None:
+            crear_borrador(sol, o)
+        else:
+            for g in sol.guias.all():
+                al_cargar_guia(g)
         return o
     hoy = timezone.localdate()
     o = Oportunidad.objects.create(
@@ -162,6 +168,8 @@ def al_crm(sol, origen, texto, email='', telefono=''):
     CambioEtapa.objects.create(oportunidad=o, de='', a='GANADA')
     sol.oportunidad = o
     sol.save(update_fields=['oportunidad'])
+    from .cotizacion import crear_borrador  # v1.117.21: con su cotización en borrador, una línea por guía
+    crear_borrador(sol, o)
     return o
 
 

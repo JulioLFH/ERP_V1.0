@@ -216,13 +216,21 @@ def registrar_guia_xml(contenido, cliente, solicitud=None, usuario=None):
             guia.save()
             if _posicion(guia.estado.codigo) >= _posicion('CONFIRMADO'):
                 asignar_grupo(guia)
+            _a_cotizacion(guia)
         return guia, False
     guia = GuiaCliente(cliente=cliente, solicitud=solicitud, emisor_ruc=datos['emisor_ruc'], tipo='09',
                        serie=datos['serie'], numero=datos['numero'], origen_datos='XML')
     _datos_xml(guia, datos)
     cambiar_estado(guia, EstadoLogistico.el_inicial().codigo, usuario, 'SISTEMA',
                    f'Guía cargada de su XML{f" (solicitud {solicitud.numero})" if solicitud else ""}')
+    _a_cotizacion(guia)
     return guia, True
+
+
+def _a_cotizacion(guia):
+    """v1.117.21: la guía entra (o se actualiza) en la cotización en borrador de su solicitud."""
+    from .cotizacion import al_cargar_guia
+    al_cargar_guia(guia)
 
 
 def _guia_desde_qr(lectura, cliente, solicitud, usuario):
@@ -379,6 +387,7 @@ def registrar_recojo(usuario, qr='', guia_id=None, latitud=None, longitud=None, 
         cambiar_estado(guia, EstadoLogistico.el_inicial().codigo, usuario, 'ESCANEO',
                        'Guía creada al escanear su QR' + ('' if guia.datos_completos else ' (datos pendientes)'),
                        latitud, longitud, ahora)
+        _a_cotizacion(guia)
     elif lectura is not None and not guia.qr_texto:
         guia.qr_texto = lectura.texto
         guia.save(update_fields=['qr_texto'])

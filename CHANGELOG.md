@@ -3,6 +3,12 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.21 — 28/11/2026 · Operador logístico: la solicitud deja su cotización en borrador
+- La solicitud de recojo que entra por correo o WhatsApp, además de su oportunidad **Ganada** en el CRM, deja ligada a ella una **cotización en borrador** (Ventas › Cotizaciones, serie CT01, estado Pendiente) con **una línea por guía**: número, destino, destinatario, bultos y peso. El precio queda en 0 para que comercial lo complete antes de enviarla; el sistema no inventa tarifas.
+- Si la solicitud llega sin guías (por ejemplo, un WhatsApp), la cotización lleva una línea «Recojo y transporte de carga» que se reemplaza por las guías cuando se cargan o se escanean.
+- Mientras siga en borrador, las guías que se agregan después (otro correo, un XML cargado a mano, un QR escaneado) entran solas en la cotización, y la línea de una guía que se completa con su XML se actualiza. Una cotización ya aprobada o con precios trabajados no se toca.
+- La ficha de la solicitud muestra su cotización (número, líneas, total y el aviso «falta el precio»); la oportunidad la lista en «Cotizaciones de la oportunidad».
+
 ## v1.117.20 — 28/11/2026 · Operador logístico: el recojo se hace guía por guía
 - **Cada QR confirma solo su guía.** Antes, al escanear la primera guía de una solicitud se daban por recogidas todas, y el segundo QR respondía «ya fue recogida». Ahora cada guía se confirma cuando se escanea su propio código.
 - **El celular dice cuánto falta**: «Recogida: guía T001-512 · SR-000007: 2 de 5 guías recogidas · faltan T001-513, T001-514, T001-515». La solicitud pasa a **Atendido** cuando se escanea la última guía, y su ruta de recojo se cierra cuando ya no quedan paradas.
