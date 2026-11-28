@@ -102,3 +102,17 @@ class RecojoGuiaPorGuiaTest(Base):
         srv.registrar_guia_xml(xml_guia(numero=20), self.cliente, sol)
         srv.registrar_recojo(self.op, self.qr(20))
         self.assertEqual(SolicitudRecojo.objects.get(pk=sol.pk).estado, 'ATENDIDO')
+
+
+class AppCelularJSTest(Base):
+    def test_ningun_texto_del_script_queda_cortado(self):
+        """v1.117.22: un salto de línea dentro de un texto entre comillas rompía todo el script y la app quedaba sin
+        los botones de los pasos."""
+        import re
+        from pathlib import Path
+
+        from django.conf import settings
+        ruta = Path(settings.BASE_DIR) / 'static' / 'js' / 'operador_movil.js'
+        cortadas = [n for n, linea in enumerate(ruta.read_text(encoding='utf-8').splitlines(), 1)
+                    if re.sub(r'\.', '', linea.split('//')[0]).count("'") % 2]
+        self.assertEqual(cortadas, [])

@@ -117,9 +117,7 @@
       if (!navigator.onLine) { mal(); alert('Necesita señal para terminar el recojo.'); return; }
       var lista = recojo.guias.join(', ') + (recojo.faltan > recojo.guias.length ? '…' : '');
       if (!window.confirm('Faltan ' + recojo.faltan + ' de ' + recojo.total + ' guías por escanear: ' + lista +
-        '.
-
-¿Terminar el recojo de ' + recojo.numero + ' igual? Quedarán como «sin escanear».')) return;
+        '.\n\n¿Terminar el recojo de ' + recojo.numero + ' igual? Quedarán como «sin escanear».')) return;
       var f = new FormData(); f.append('solicitud', recojo.solicitud);
       f.append('latitud', estado.gps ? estado.gps.lat : ''); f.append('longitud', estado.gps ? estado.gps.lng : '');
       document.querySelectorAll('.terminar-recojo').forEach(function (x) { x.disabled = true; });
