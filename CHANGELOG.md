@@ -3,6 +3,12 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.20 — 28/11/2026 · Operador logístico: el recojo se hace guía por guía
+- **Cada QR confirma solo su guía.** Antes, al escanear la primera guía de una solicitud se daban por recogidas todas, y el segundo QR respondía «ya fue recogida». Ahora cada guía se confirma cuando se escanea su propio código.
+- **El celular dice cuánto falta**: «Recogida: guía T001-512 · SR-000007: 2 de 5 guías recogidas · faltan T001-513, T001-514, T001-515». La solicitud pasa a **Atendido** cuando se escanea la última guía, y su ruta de recojo se cierra cuando ya no quedan paradas.
+- **Botón «Terminar recojo»** (en el celular y en la ficha de la solicitud) para cuando de verdad falta un bulto: la solicitud pasa a Atendido y cada guía que no se escaneó queda en la bitácora como **«sin escanear»** (sigue en Atendido, no se recogió). Pide confirmar y solo aparece cuando ya se escaneó al menos una guía.
+- Si se vuelve a escanear una guía ya recogida, el mensaje dice cuál es y cuántas faltan de su solicitud.
+
 ## v1.117.19 — 28/11/2026 · Auditoría: ya se puede borrar un registro que arrastra a otros
 - Borrar una oportunidad del CRM que tenía actividades (o cualquier registro auditado que se borra junto con otro) fallaba: la bitácora de auditoría intentaba leer el registro relacionado que se estaba borrando en el mismo paso. Ahora el borrado se completa y la bitácora anota el identificador del registro relacionado.
 

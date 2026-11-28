@@ -90,12 +90,51 @@
     try { return JSON.parse(localStorage.getItem(clave) || 'null') || defecto; } catch (e) { return defecto; }
   }
   function cargarLista(paso) {
+    if (paso !== 'RECOJO') pintarTerminar(null);
     if (!navigator.onLine) return;
     fetch(D.urls.pendientes + '?paso=' + encodeURIComponent(paso), { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
-      .then(function (j) { guardarLocal('ol-lista-' + paso, j.items || []); })
+      .then(function (j) {
+        guardarLocal('ol-lista-' + paso, j.items || []);
+        if (paso === 'RECOJO' && estado.paso === 'RECOJO') pintarTerminar(j.recojo || null);
+      })
       .catch(function () {});
   }
+
+  // ---------------------------------------------------------------- v1.117.20: recojo guía por guía
+  var recojo = null;
+  function pintarTerminar(r) {
+    recojo = r && estado.paso === 'RECOJO' ? r : null;
+    document.querySelectorAll('.terminar-recojo').forEach(function (b) {
+      b.classList.toggle('oculto', !recojo);
+      if (recojo) b.textContent = 'Terminar recojo de ' + recojo.numero + ' (faltan ' + recojo.faltan + ')';
+    });
+    document.querySelectorAll('.terminar-nota').forEach(function (p) { p.classList.toggle('oculto', !recojo); });
+  }
+  document.querySelectorAll('.terminar-recojo').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (!recojo) return;
+      if (!navigator.onLine) { mal(); alert('Necesita señal para terminar el recojo.'); return; }
+      var lista = recojo.guias.join(', ') + (recojo.faltan > recojo.guias.length ? '…' : '');
+      if (!window.confirm('Faltan ' + recojo.faltan + ' de ' + recojo.total + ' guías por escanear: ' + lista +
+        '.
+
+¿Terminar el recojo de ' + recojo.numero + ' igual? Quedarán como «sin escanear».')) return;
+      var f = new FormData(); f.append('solicitud', recojo.solicitud);
+      f.append('latitud', estado.gps ? estado.gps.lat : ''); f.append('longitud', estado.gps ? estado.gps.lng : '');
+      document.querySelectorAll('.terminar-recojo').forEach(function (x) { x.disabled = true; });
+      post(D.urls.terminar, f).then(function (j) {
+        if (j.ok) { bien(); mostrar('ok', '✓', 'Recojo terminado', j.mensaje); }
+        else { mal(); mostrar('mal', '✗', j.mensaje, ''); }
+        prepararResultado(false); despues(j.ok); pintarTerminar(null);
+      }).catch(function () {
+        mal(); mostrar('mal', '✗', 'No se pudo terminar el recojo', 'Revise la señal y vuelva a intentar.');
+        prepararResultado(false);
+      }).then(function () {
+        document.querySelectorAll('.terminar-recojo').forEach(function (x) { x.disabled = false; });
+      });
+    });
+  });
   $('ver-lista').addEventListener('click', function () {
     detenerCamara();
     var items = leerLocal('ol-lista-' + estado.paso, []);
@@ -202,6 +241,7 @@
         estado.info = j; bien(); mostrar('ok', '✓', j.titulo, j.detalle); prepararResultado(true);
       } else {
         mal(); mostrar(j.repetida ? 'amb' : 'mal', j.repetida ? '!' : '✗', j.mensaje, ''); prepararResultado(false);
+        if ('recojo' in j) pintarTerminar(j.recojo);
       }
     }).catch(function (e) {
       if (e.message === 'sesion') { mal(); mostrar('mal', '✗', 'Inicie sesión nuevamente', ''); prepararResultado(false); }
@@ -287,6 +327,7 @@
       if (j.ok) { bien(); mostrar('ok', '✓', 'Listo', j.mensaje); }
       else { mal(); mostrar('mal', '✗', j.mensaje, ''); }
       despues(j.ok);
+      if ('recojo' in j) pintarTerminar(j.recojo);
     }).catch(function () {
       encolar(registro).then(function () {
         $('confirmar').disabled = false; bien();

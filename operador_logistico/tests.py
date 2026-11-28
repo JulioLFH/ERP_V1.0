@@ -270,16 +270,27 @@ class FlujoTest(Base):
         sol = self.solicitud_con_guias({'numero': 1}, {'numero': 2, 'dest_doc': '20100070971', 'dest_nombre': 'Otro AQP'},
                                        {'numero': 3, 'ubigeo': '130101', 'direccion': 'Jr. Pizarro 1, Trujillo'})
         self.assertEqual(sol.guias.filter(estado__codigo='ATENDIDO').count(), 3)
-        # recojo: escanea una guía y se confirma toda la solicitud (no hay recojo parcial)
+        # recojo guía por guía (v1.117.20): cada QR confirma solo su guía; la solicitud se atiende con la última
         operador = self.usuario('op', ['operador_logistico'], ['operador_logistico.operar'])
-        g1 = srv.registrar_recojo(operador, f'{RUC_CLIENTE}|09|EG01|1', latitud='-12.05', longitud='-77.04')
+        texto = srv.registrar(operador, 'RECOJO', f'{RUC_CLIENTE}|09|EG01|1', latitud='-12.05', longitud='-77.04')
+        self.assertEqual(texto, f'Recogida: guía EG01-1 · {sol.numero}: 1 de 3 guías recogidas · faltan EG01-2, EG01-3')
         sol.refresh_from_db()
-        self.assertEqual(sol.estado, 'ATENDIDO')
-        self.assertEqual(GuiaCliente.objects.filter(estado__codigo='CONFIRMADO').count(), 3)
-        self.assertEqual(g1.recojo_latitud, D('-12.050000'))
+        self.assertEqual(sol.estado, 'ASIGNADO')
+        self.assertEqual(GuiaCliente.objects.filter(estado__codigo='CONFIRMADO').count(), 1)
+        self.assertEqual(GuiaCliente.objects.get(numero='1').recojo_latitud, D('-12.050000'))
         with self.assertRaises(srv.ErrorOperador) as e:
             srv.registrar_recojo(operador, f'{RUC_CLIENTE}|09|EG01|1')
         self.assertTrue(e.exception.repetida)
+        self.assertIn('La guía EG01-1 ya fue recogida', str(e.exception))
+        self.assertIn('1 de 3 guías recogidas', str(e.exception))
+        self.assertEqual(srv.recojo_abierto(srv.solicitud_en_recojo(operador))['faltan'], 2)
+        srv.registrar_recojo(operador, f'{RUC_CLIENTE}|09|EG01|2')
+        texto = srv.registrar(operador, 'RECOJO', f'{RUC_CLIENTE}|09|EG01|3')
+        self.assertEqual(texto, f'Recogida: guía EG01-3 · Recojo completo de {sol.numero} (3 guías)')
+        sol.refresh_from_db()
+        self.assertEqual(sol.estado, 'ATENDIDO')
+        self.assertEqual(GuiaCliente.objects.filter(estado__codigo='CONFIRMADO').count(), 3)
+        self.assertIsNone(srv.solicitud_en_recojo(operador))
         # tablero: dos grupos por destino, de cualquier cliente
         grupos, sin_destino = srv.tablero()
         destinos = {g.destino: len(gs) for g, gs in grupos}
@@ -359,6 +370,7 @@ class FlujoTest(Base):
     def test_costo_por_guia_por_peso(self):
         self.solicitud_con_guias({'numero': 1, 'peso': '30'}, {'numero': 2, 'peso': '10', 'dest_doc': '20100070971'})
         srv.registrar_recojo(self.admin, f'{RUC_CLIENTE}|09|EG01|1')
+        srv.registrar_recojo(self.admin, f'{RUC_CLIENTE}|09|EG01|2')
         grupo = Consolidado.objects.get()
         srv.confirmar_grupo(grupo)
         srv.emitir_consolidada(grupo, llegada_ubigeo='040101', llegada_direccion='Agencia')
@@ -428,7 +440,9 @@ class CelularTest(Base):
         datos = {'paso': 'RECOJO', 'qr': f'{RUC_CLIENTE}|09|EG01|1', 'latitud': '-12.1', 'longitud': '-77.0',
                  'id_local': 'a1', 'cuando': (timezone.now() - timedelta(minutes=5)).isoformat()}
         r = self.client.post(reverse('operador_logistico:movil_registrar'), datos)
-        self.assertEqual(r.json(), {'ok': True, 'mensaje': 'Recogida: guía EG01-1', 'id_local': 'a1'})
+        sol = GuiaCliente.objects.get().solicitud
+        self.assertEqual(r.json(), {'ok': True, 'mensaje': f'Recogida: guía EG01-1 · Recojo completo de {sol.numero} '
+                                    '(1 guía)', 'id_local': 'a1', 'recojo': None})
         g = GuiaCliente.objects.get()
         self.assertLess(g.recogida_en, timezone.now() - timedelta(minutes=4))  # la hora real del escaneo sin señal
         r = self.client.post(reverse('operador_logistico:movil_registrar'), datos)  # reintento de la cola

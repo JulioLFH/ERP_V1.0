@@ -34,6 +34,7 @@ def movil(request):
                  'verificar': reverse('operador_logistico:movil_verificar'),
                  'registrar': reverse('operador_logistico:movil_registrar'),
                  'salida': reverse('operador_logistico:movil_salida'),
+                 'terminar': reverse('operador_logistico:movil_terminar'),
                  'sistema': reverse('operador_logistico:tablero')},
     }
     # v1.117.15: la ruta de recojo de hoy del operador, en orden y con el botón de Google Maps
@@ -51,7 +52,14 @@ def movil(request):
 @require_GET
 def pendientes(request):
     paso = request.GET.get('paso', '')
-    return _json({'paso': paso, 'items': srv.pendientes(request.user, paso)})
+    return _json({'paso': paso, 'items': srv.pendientes(request.user, paso), **_recojo(request.user, paso)})
+
+
+def _recojo(usuario, paso):
+    """v1.117.20: la solicitud que el operador está recogiendo guía por guía, para el botón «Terminar recojo»."""
+    if paso != 'RECOJO':
+        return {}
+    return {'recojo': srv.recojo_abierto(srv.solicitud_en_recojo(usuario))}
 
 
 def _ident(request):
@@ -65,7 +73,8 @@ def verificar(request):
     try:
         info = srv.verificar(request.user, request.POST.get('paso', ''), request.POST.get('qr', ''), _ident(request))
     except srv.ErrorOperador as exc:
-        return _json({'ok': False, 'repetida': exc.repetida, 'mensaje': str(exc)})
+        return _json({'ok': False, 'repetida': exc.repetida, 'mensaje': str(exc),
+                      **_recojo(request.user, request.POST.get('paso', ''))})
     return _json({'ok': True, **info})
 
 
@@ -93,10 +102,33 @@ def registrar(request):
                                 P.get('longitud'), _cuando(P.get('cuando')))
     except srv.ErrorOperador as exc:
         # un envío repetido (se reintentó sin señal) ya quedó registrado: para el celular está bien
-        return _json({'ok': exc.repetida, 'repetida': exc.repetida, 'mensaje': str(exc), 'id_local': P.get('id_local')})
+        return _json({'ok': exc.repetida, 'repetida': exc.repetida, 'mensaje': str(exc), 'id_local': P.get('id_local'),
+                      **_recojo(request.user, P.get('paso', ''))})
     except (ErrorSustento, ErrorXML) as exc:
         return _json({'ok': False, 'mensaje': str(exc), 'id_local': P.get('id_local')})
-    return _json({'ok': True, 'mensaje': mensaje, 'id_local': P.get('id_local')})
+    return _json({'ok': True, 'mensaje': mensaje, 'id_local': P.get('id_local'),
+                  **_recojo(request.user, P.get('paso', ''))})
+
+
+@login_required
+@require_POST
+def terminar_recojo(request):
+    """v1.117.20: el operador cierra el recojo de la solicitud aunque falte escanear alguna guía (el bulto no estaba)."""
+    if not puede(request.user, 'operador_logistico.operar'):
+        raise PermissionDenied
+    from .models import SolicitudRecojo
+    P = request.POST
+    sol = SolicitudRecojo.objects.filter(pk=P.get('solicitud') or 0).first() if (P.get('solicitud') or '').isdigit()         else None
+    if sol is None:
+        return _json({'ok': False, 'mensaje': 'Esa solicitud ya no está en la lista.'})
+    try:
+        sol, faltan = srv.terminar_recojo(request.user, sol, P.get('latitud'), P.get('longitud'), origen='PANTALLA')
+    except srv.ErrorOperador as exc:
+        return _json({'ok': exc.repetida, 'mensaje': str(exc)})
+    texto = f'Recojo de {sol.numero} terminado'
+    if faltan:
+        texto += f' · sin escanear: {", ".join(g.numero_completo for g in faltan)}'
+    return _json({'ok': True, 'mensaje': texto})
 
 
 @login_required

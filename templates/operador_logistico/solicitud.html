@@ -24,6 +24,8 @@
     {% if sol.avisos %}<div class="alert alert-info py-2 mt-2 mb-0" style="white-space:pre-wrap">{{ sol.avisos }}</div>{% endif %}
   </div></div></div>
   <div class="col-lg-5"><div class="card h-100"><div class="card-body small">
+    {% if progreso %}<div class="alert alert-warning py-2 mb-3"><i class="bi bi-qr-code-scan"></i> {{ progreso }}</div>{% endif %}
+    {% if terminar %}<form method="post" class="mb-3">{% csrf_token %}<input type="hidden" name="accion" value="terminar"><button class="btn btn-sm btn-outline-warning" data-confirmar="¿Terminar el recojo? Las guías que faltan quedan como «sin escanear» y la solicitud pasa a Atendido.">Terminar recojo (faltan {{ faltan|length }})</button></form>{% endif %}
     {% if planificar and sol.estado == 'ASIGNADO' %}
     <form method="post" class="mb-3">{% csrf_token %}<input type="hidden" name="accion" value="asignar">
       <label class="form-label mb-1">Operador de recojo</label>

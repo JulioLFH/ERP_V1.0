@@ -40,6 +40,7 @@ label{display:block;font-size:22px;font-weight:700;margin:8px 0}
 .item small{display:block;font-size:19px;color:var(--m);margin-top:4px}
 .nota{font-size:18px;color:var(--m)}
 .oculto{display:none!important}
+#confirmar:not(.oculto)~.terminar-recojo,#confirmar:not(.oculto)~.terminar-nota{display:none!important}
 .ruta{margin-bottom:22px;border-bottom:3px solid var(--b);padding-bottom:8px}
 a.grande{text-decoration:none}
 .item.hecha{opacity:.55;cursor:default}
@@ -73,6 +74,8 @@ a.grande{text-decoration:none}
     <button class="grande sec oculto" id="detener" type="button">Cerrar la cámara</button>
     <input type="file" id="foto-qr" accept="image/*" capture="environment" class="oculto">
     <button class="enlace" id="ver-lista" type="button">¿No se lee el código? Elegir de la lista</button>
+    <button class="grande sec oculto terminar-recojo" type="button"></button>
+    <p class="nota oculto terminar-nota">Use «Terminar recojo» solo si un bulto no está: las guías que faltan quedan como «sin escanear».</p>
     <button class="enlace" data-volver type="button">‹ Volver</button>
   </section>
 
@@ -100,6 +103,8 @@ a.grande{text-decoration:none}
     </div>
     <button class="grande verde" id="confirmar" type="button">Confirmar</button>
     <button class="grande sec" id="otra-vez" type="button">Volver a escanear</button>
+    <button class="grande sec oculto terminar-recojo" type="button"></button>
+    <p class="nota oculto terminar-nota">Use «Terminar recojo» solo si un bulto no está: las guías que faltan quedan como «sin escanear».</p>
   </section>
 </main>
 {{ datos|json_script:"datos-app" }}

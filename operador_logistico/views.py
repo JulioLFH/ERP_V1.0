@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
@@ -93,6 +94,12 @@ def solicitud(request, pk):
                                       request.POST.get('motivo', '').strip()[:200] or 'Anulada')
                 sol.save(update_fields=['estado'])
                 messages.success(request, f'Solicitud {sol.numero} anulada.')
+            elif accion == 'terminar':  # v1.117.20: cerrar el recojo aunque falte escanear alguna guía
+                if not _puede_terminar(request.user):
+                    raise PermissionDenied
+                _, faltan = srv.terminar_recojo(request.user, sol)
+                messages.success(request, f'Recojo de {sol.numero} terminado.' + (
+                    f' Sin escanear: {", ".join(g.numero_completo for g in faltan)}.' if faltan else ''))
         except (srv.ErrorOperador, ErrorXML) as exc:
             _error(request, exc)
         return redirect('operador_logistico:solicitud', pk)
@@ -101,7 +108,21 @@ def solicitud(request, pk):
         'sol': sol, 'guias': sol.guias.select_related('estado', 'consolidado'),
         'bitacora': sol.bitacora.select_related('usuario'),
         'operadores': User.objects.filter(is_active=True).order_by('username'),
-        'planificar': puede(request.user, 'operador_logistico.planificar')})
+        'planificar': puede(request.user, 'operador_logistico.planificar'), **_recojo_en_curso(request.user, sol)})
+
+
+def _puede_terminar(usuario):
+    return puede(usuario, 'operador_logistico.operar') or puede(usuario, 'operador_logistico.planificar')
+
+
+def _recojo_en_curso(usuario, sol):
+    """v1.117.20: cuántas guías se recogieron y cuáles faltan; el botón «Terminar recojo» si ya empezó."""
+    if sol.estado != 'ASIGNADO' or not sol.guias.exists():
+        return {'progreso': '', 'faltan': [], 'terminar': False}
+    faltan = srv.faltan_recoger(sol)
+    empezado = sol.guias.exclude(estado__codigo='ATENDIDO').exists()
+    return {'progreso': srv.progreso_recojo(sol) if empezado else '', 'faltan': faltan,
+            'terminar': empezado and bool(faltan) and _puede_terminar(usuario)}
 
 
 # ---------------------------------------------------------------- guías de los clientes
