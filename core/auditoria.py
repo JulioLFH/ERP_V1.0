@@ -9,6 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from django.apps import apps
+from django.core.exceptions import ObjectDoesNotExist
 from django.db.models.signals import post_delete, post_save, pre_save
 
 _local = threading.local()
@@ -121,7 +122,10 @@ def _campos(obj):
             continue
         valor = getattr(obj, f.attname)
         if f.is_relation and valor is not None:
-            rel = getattr(obj, f.name, None)
+            try:
+                rel = getattr(obj, f.name, None)
+            except ObjectDoesNotExist:  # v1.117.19: se borró en el mismo paso (borrado en cascada): queda el id
+                rel = None
             valor = str(rel) if rel is not None else valor
         elif f.choices and valor not in (None, ''):
             valor = getattr(obj, f'get_{f.name}_display')()

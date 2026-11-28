@@ -3,6 +3,9 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.19 — 28/11/2026 · Auditoría: ya se puede borrar un registro que arrastra a otros
+- Borrar una oportunidad del CRM que tenía actividades (o cualquier registro auditado que se borra junto con otro) fallaba: la bitácora de auditoría intentaba leer el registro relacionado que se estaba borrando en el mismo paso. Ahora el borrado se completa y la bitácora anota el identificador del registro relacionado.
+
 ## v1.117.18 — 28/11/2026 · CRM: el buzón se revisa cada minuto y se ve a qué hora; los pedidos también quedan en el CRM
 - **El buzón comercial se revisa cada minuto** (antes cada 5). Se puede cambiar en **CRM › Configuración › «Revisar el buzón»** (cada 1, 2, 5, 10, 15 o 30 minutos).
 - **Se ve a qué hora se revisó**: en el Embudo y la Bandeja del CRM y en **Operador logístico › Solicitudes de recojo** aparece «Buzón …: revisado a las HH:MM · lo que entró · próxima revisión ~HH:MM». Si no se pudo leer (clave, servidor), sale en rojo con el motivo.
