@@ -7,10 +7,12 @@
   var D = JSON.parse(document.getElementById('datos-app').textContent);
   var $ = function (id) { return document.getElementById(id); };
   var MAX_LADO = 1600;
-  var estado = { paso: null, qr: '', id: null, foto: null, gps: null, info: null, destino: '' };
+  var estado = { paso: null, qr: '', id: null, foto: null, gps: null, info: null, destino: '', sol: null, fin: false };
 
   // ---------------------------------------------------------------- pantallas
   function ir(id) {
+    if (id === 'p-inicio') { $('cabecera').textContent = 'Operador logístico'; cargarSolicitudes(); }
+    if (id === 'p-tareas') $('cabecera').textContent = 'Otras tareas';
     document.querySelectorAll('.pantalla').forEach(function (p) { p.classList.toggle('activa', p.id === id); });
     window.scrollTo(0, 0);
   }
@@ -18,9 +20,11 @@
     b.addEventListener('click', function () { ir(b.getAttribute('data-ir')); });
   });
   document.querySelectorAll('[data-volver]').forEach(function (b) {
-    b.addEventListener('click', function () { detenerCamara(); ir('p-inicio'); });
+    b.addEventListener('click', function () { detenerCamara(); ir(estado.paso === 'RECOJO' ? 'p-inicio' : 'p-tareas'); });
   });
+  $('a-solicitudes').addEventListener('click', function () { ir('p-inicio'); });
 
+  // v1.117.27: «Otras tareas» es un menú aparte; lo primero es elegir la solicitud de recojo
   D.pasos.forEach(function (p) {
     var b = document.createElement('button');
     b.className = 'grande'; b.type = 'button'; b.textContent = p.nombre;
@@ -29,10 +33,54 @@
   });
 
   function elegirPaso(p) {
-    estado.paso = p.clave;
+    estado.paso = p.clave; estado.sol = null; estado.fin = false;
     $('titulo-paso').textContent = p.nombre;
     $('cabecera').textContent = p.nombre;
+    pintarTerminar(null);
     cargarLista(p.clave);
+    ir('p-escanear');
+  }
+
+  // ---------------------------------------------------------------- v1.117.27: mis solicitudes de recojo
+  function pintarSolicitudes(lista) {
+    var cont = $('solicitudes'); cont.innerHTML = '';
+    if (!lista.length) {
+      var p = document.createElement('p'); p.className = 'nota';
+      p.textContent = 'No tiene solicitudes de recojo pendientes.'; cont.appendChild(p);
+    }
+    lista.forEach(function (s) {
+      var b = document.createElement('button');
+      b.className = 'item'; b.type = 'button';
+      var t = document.createElement('b'); t.className = 'sol';
+      t.textContent = (s.parada ? s.parada + '. ' : '') + s.cliente; b.appendChild(t);
+      var l1 = document.createElement('small');
+      l1.textContent = [s.almacen, s.distrito, s.bultos + ' bulto(s)'].filter(Boolean).join(' · '); b.appendChild(l1);
+      if (s.contacto) { var l2 = document.createElement('small'); l2.textContent = s.contacto; b.appendChild(l2); }
+      var l3 = document.createElement('small');
+      l3.className = 'avance' + (s.recogidas ? '' : ' cero');
+      l3.textContent = s.numero + ' · ' + textoAvance(s); b.appendChild(l3);
+      b.addEventListener('click', function () { elegirSolicitud(s); });
+      cont.appendChild(b);
+    });
+  }
+  function textoAvance(s) {
+    var t = s.recogidas ? s.recogidas + (s.recogidas === 1 ? ' guía escaneada' : ' guías escaneadas') : 'sin escanear';
+    if (s.faltan) t += ' · faltan ' + s.faltan;
+    return t;
+  }
+  function cargarSolicitudes() {
+    if (!navigator.onLine) { pintarSolicitudes(leerLocal('ol-solicitudes', [])); return; }
+    fetch(D.urls.pendientes + '?paso=SOLICITUDES', { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { guardarLocal('ol-solicitudes', j.items || []); pintarSolicitudes(j.items || []); })
+      .catch(function () { pintarSolicitudes(leerLocal('ol-solicitudes', [])); });
+  }
+  function elegirSolicitud(s) {
+    estado.paso = 'RECOJO'; estado.sol = s; estado.fin = false;
+    $('titulo-paso').textContent = s.cliente;
+    $('cabecera').textContent = 'Recojo ' + s.numero;
+    pintarTerminar(s);
+    cargarLista('RECOJO');
     ir('p-escanear');
   }
 
@@ -89,44 +137,71 @@
   function leerLocal(clave, defecto) {
     try { return JSON.parse(localStorage.getItem(clave) || 'null') || defecto; } catch (e) { return defecto; }
   }
+  function claveLista(paso) {
+    return 'ol-lista-' + paso + (paso === 'RECOJO' && estado.sol ? '-' + estado.sol.solicitud : '');
+  }
   function cargarLista(paso) {
-    if (paso !== 'RECOJO') pintarTerminar(null);
     if (!navigator.onLine) return;
-    fetch(D.urls.pendientes + '?paso=' + encodeURIComponent(paso), { credentials: 'same-origin' })
+    var sol = paso === 'RECOJO' && estado.sol ? estado.sol.solicitud : '';
+    fetch(D.urls.pendientes + '?paso=' + encodeURIComponent(paso) + (sol ? '&solicitud=' + sol : ''),
+      { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        guardarLocal('ol-lista-' + paso, j.items || []);
-        if (paso === 'RECOJO' && estado.paso === 'RECOJO') pintarTerminar(j.recojo || null);
+        guardarLocal(claveLista(paso), j.items || []);
+        if (paso === 'RECOJO' && estado.paso === 'RECOJO' && !estado.fin && 'recojo' in j) pintarTerminar(j.recojo);
       })
       .catch(function () {});
   }
 
-  // ---------------------------------------------------------------- v1.117.20: recojo guía por guía
+  // ---------------------------------------------------------------- v1.117.27: recojo de la solicitud elegida
+  // Tras cada guía: «Escanear la siguiente» o «Finalizar» (cierra la solicitud; las guías que faltan, sin escanear)
   var recojo = null;
   function pintarTerminar(r) {
+    if (r && estado.sol && r.solicitud === estado.sol.solicitud) {
+      ['total', 'recogidas', 'faltan', 'guias'].forEach(function (k) { if (k in r) estado.sol[k] = r[k]; });
+      r = estado.sol;
+    }
     recojo = r && estado.paso === 'RECOJO' ? r : null;
+    var hay = !!(recojo && recojo.recogidas > 0);
     document.querySelectorAll('.terminar-recojo').forEach(function (b) {
-      b.classList.toggle('oculto', !recojo);
-      if (recojo) b.textContent = 'Terminar recojo de ' + recojo.numero + ' (faltan ' + recojo.faltan + ')';
+      b.classList.toggle('oculto', !hay);
+      if (hay) b.textContent = 'Finalizar recojo de ' + recojo.numero;
     });
-    document.querySelectorAll('.terminar-nota').forEach(function (p) { p.classList.toggle('oculto', !recojo); });
+    document.querySelectorAll('.terminar-nota').forEach(function (p) { p.classList.toggle('oculto', !hay); });
+    var nota = $('sol-elegida');
+    nota.classList.toggle('oculto', !recojo);
+    if (recojo) nota.textContent = recojo.numero + ' · ' + textoAvance(recojo);
+    $('a-solicitudes').classList.toggle('oculto', estado.paso !== 'RECOJO' || estado.fin);
   }
   document.querySelectorAll('.terminar-recojo').forEach(function (b) {
     b.addEventListener('click', function () {
       if (!recojo) return;
-      if (!navigator.onLine) { mal(); alert('Necesita señal para terminar el recojo.'); return; }
-      var lista = recojo.guias.join(', ') + (recojo.faltan > recojo.guias.length ? '…' : '');
-      if (!window.confirm('Faltan ' + recojo.faltan + ' de ' + recojo.total + ' guías por escanear: ' + lista +
-        '.\n\n¿Terminar el recojo de ' + recojo.numero + ' igual? Quedarán como «sin escanear».')) return;
-      var f = new FormData(); f.append('solicitud', recojo.solicitud);
-      f.append('latitud', estado.gps ? estado.gps.lat : ''); f.append('longitud', estado.gps ? estado.gps.lng : '');
+      if (!navigator.onLine) { mal(); alert('Necesita señal para finalizar el recojo.'); return; }
+      var pregunta = '¿Finalizar el recojo de ' + recojo.numero + ' (' + recojo.cliente + ') con ' + recojo.recogidas +
+        (recojo.recogidas === 1 ? ' guía escaneada?' : ' guías escaneadas?');
+      if (recojo.faltan) {
+        var lista = recojo.guias.join(', ') + (recojo.faltan > recojo.guias.length ? '…' : '');
+        pregunta = 'Faltan ' + recojo.faltan + ' de ' + recojo.total + ' guías por escanear: ' + lista +
+          '.\n\n' + pregunta + ' Las que faltan quedarán como «sin escanear».';
+      }
+      if (!window.confirm(pregunta)) return;
+      var cual = recojo.solicitud;
       document.querySelectorAll('.terminar-recojo').forEach(function (x) { x.disabled = true; });
-      post(D.urls.terminar, f).then(function (j) {
-        if (j.ok) { bien(); mostrar('ok', '✓', 'Recojo terminado', j.mensaje); }
+      sincronizar().then(pendientesCola).then(function (cola) {  // primero lo que quedó guardado sin señal
+        if (cola.some(function (r) { return r.paso === 'RECOJO'; })) throw new Error('cola');
+        var f = new FormData(); f.append('solicitud', cual);
+        f.append('latitud', estado.gps ? estado.gps.lat : ''); f.append('longitud', estado.gps ? estado.gps.lng : '');
+        return post(D.urls.terminar, f);
+      }).then(function (j) {
+        if (j.ok) { bien(); mostrar('ok', '✓', 'Recojo terminado', j.mensaje); estado.fin = true; }
         else { mal(); mostrar('mal', '✗', j.mensaje, ''); }
-        prepararResultado(false); despues(j.ok); pintarTerminar(null);
-      }).catch(function () {
-        mal(); mostrar('mal', '✗', 'No se pudo terminar el recojo', 'Revise la señal y vuelva a intentar.');
+        prepararResultado(false); despues(j.ok);
+        if (j.ok) pintarTerminar(null);
+      }).catch(function (e) {
+        mal();
+        mostrar('mal', '✗', 'No se pudo finalizar el recojo', e.message === 'cola'
+          ? 'Hay guías guardadas en el teléfono que aún no se envían. Espere la señal y vuelva a intentar.'
+          : 'Revise la señal y vuelva a intentar.');
         prepararResultado(false);
       }).then(function () {
         document.querySelectorAll('.terminar-recojo').forEach(function (x) { x.disabled = false; });
@@ -135,10 +210,13 @@
   });
   $('ver-lista').addEventListener('click', function () {
     detenerCamara();
-    var items = leerLocal('ol-lista-' + estado.paso, []);
+    var items = leerLocal(claveLista(estado.paso), []);
     var cont = $('lista'); cont.innerHTML = '';
     if (!items.length) {
-      var p = document.createElement('p'); p.textContent = 'No hay pendientes en la lista.'; cont.appendChild(p);
+      var p = document.createElement('p');
+      p.textContent = estado.paso === 'RECOJO' ? 'Esta solicitud no tiene guías cargadas: escanee el código QR de cada guía.'
+        : 'No hay pendientes en la lista.';
+      cont.appendChild(p);
     }
     items.forEach(function (it) {
       var b = document.createElement('button');
@@ -243,7 +321,7 @@
 
   function coincideLocal(qr, item) {
     if (!item) return null;
-    var lista = leerLocal('ol-lista-' + estado.paso, []);
+    var lista = leerLocal(claveLista(estado.paso), []);
     return lista.filter(function (it) {
       return (item && it.id === item.id) || (qr && (it.qr === qr || (it.serie && it.numero &&
         qr.toUpperCase().indexOf(it.serie + '-') >= 0 && qr.indexOf(it.numero) >= 0)));
@@ -253,6 +331,7 @@
   function leido(qr, id, item) {
     estado.qr = qr || ''; estado.id = id; estado.info = null;
     var f = new FormData(); f.append('paso', estado.paso); f.append('qr', estado.qr); if (id) f.append('id', id);
+    if (estado.paso === 'RECOJO' && estado.sol) f.append('solicitud', estado.sol.solicitud);
     if (!navigator.onLine) return sinSenal(qr, item);
     post(D.urls.verificar, f).then(function (j) {
       if (j.ok) {
@@ -276,7 +355,10 @@
     prepararResultado(true);
   }
 
-  $('otra-vez').addEventListener('click', function () { ir('p-escanear'); });
+  $('otra-vez').addEventListener('click', function () {
+    if (estado.fin) { estado.fin = false; ir('p-inicio'); return; }  // ya finalizó: a sus solicitudes
+    ir('p-escanear');
+  });
 
   // ---------------------------------------------------------------- foto (reducida a menos de 1 MB)
   $('tomar-foto').addEventListener('click', function () { $('foto').click(); });
@@ -339,7 +421,8 @@
       latitud: estado.gps ? estado.gps.lat : '', longitud: estado.gps ? estado.gps.lng : '',
       cuando: new Date().toISOString(), foto: estado.foto || null, titulo: $('resultado').querySelector('.titulo').textContent,
       destino: estado.paso === 'LLEGADA' ? estado.destino : '',
-      numero: info.numero ? $('numero').value.trim() : ''
+      numero: info.numero ? $('numero').value.trim() : '',
+      solicitud: estado.paso === 'RECOJO' && estado.sol ? String(estado.sol.solicitud) : ''
     };
     $('confirmar').disabled = true;
     enviar(registro).then(function (j) {
@@ -352,6 +435,10 @@
       encolar(registro).then(function () {
         $('confirmar').disabled = false; bien();
         mostrar('amb', '✓', 'Guardado en el teléfono', 'Se enviará solo cuando vuelva la señal.');
+        if (registro.paso === 'RECOJO' && estado.sol) {  // cuenta en el teléfono hasta que se envíe
+          estado.sol.recogidas = (estado.sol.recogidas || 0) + 1;
+          if (estado.sol.faltan && registro.id) estado.sol.faltan -= 1;
+        }
         despues(true); pintarRed();
       });
     });
@@ -360,13 +447,14 @@
     $('pide-foto').classList.add('oculto'); $('pide-dni').classList.add('oculto'); $('confirmar').classList.add('oculto');
     $('pide-numero').classList.add('oculto');
     $('al-llegar').classList.add('oculto');
-    $('otra-vez').textContent = ok ? 'Escanear la siguiente' : 'Volver a escanear';
-    cargarLista(estado.paso);
+    $('otra-vez').textContent = estado.fin ? 'Volver a mis solicitudes' : ok ? 'Escanear la siguiente' : 'Volver a escanear';
+    if (estado.paso === 'RECOJO' && !estado.fin) pintarTerminar(estado.sol);
+    if (!estado.fin) cargarLista(estado.paso);
   }
 
   function formulario(r) {
     var f = new FormData();
-    ['id_local', 'paso', 'qr', 'id', 'dni', 'firma', 'latitud', 'longitud', 'cuando', 'destino', 'numero'].forEach(function (k) { f.append(k, r[k] || ''); });
+    ['id_local', 'paso', 'qr', 'id', 'dni', 'firma', 'latitud', 'longitud', 'cuando', 'destino', 'numero', 'solicitud'].forEach(function (k) { f.append(k, r[k] || ''); });
     if (r.foto) f.append('foto', r.foto, 'foto.jpg');
     return f;
   }
@@ -395,11 +483,11 @@
   function pendientesCola() { return tx('readonly', function (s) { return s.getAll(); }).then(function (x) { return x || []; }); }
   function quitar(id) { return tx('readwrite', function (s) { return s.delete(id); }); }
 
-  var sincronizando = false;
-  function sincronizar() {
-    if (sincronizando || !navigator.onLine) return;
-    sincronizando = true;
-    pendientesCola().then(function (lista) {
+  var sincronizando = null;
+  function sincronizar() {  // devuelve la promesa del envío en curso (para «Finalizar»)
+    if (sincronizando) return sincronizando;
+    if (!navigator.onLine) return Promise.resolve();
+    sincronizando = pendientesCola().then(function (lista) {
       return lista.reduce(function (p, r) {
         return p.then(function () {
           return post(D.urls.registrar, formulario(r)).then(function (j) {
@@ -408,7 +496,8 @@
           }).catch(function () { /* sigue en la cola */ });
         });
       }, Promise.resolve());
-    }).catch(function () {}).then(function () { sincronizando = false; pintarRed(); });
+    }).catch(function () {}).then(function () { sincronizando = null; pintarRed(); });
+    return sincronizando;
   }
   function problema(texto) {
     var lista = leerLocal('ol-problemas', []); lista.unshift(texto); guardarLocal('ol-problemas', lista.slice(0, 10));
@@ -437,6 +526,7 @@
   window.addEventListener('offline', pintarRed);
   setInterval(sincronizar, 30000);
   pintarRed(); pintarProblemas(); sincronizar();
+  guardarLocal('ol-solicitudes', D.solicitudes || []); pintarSolicitudes(D.solicitudes || []);
 
   // ---------------------------------------------------------------- v1.117.16: punto de partida de la ruta (su casa)
   var botonSalida = $('mi-salida');

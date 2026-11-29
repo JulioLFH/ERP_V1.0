@@ -27,7 +27,10 @@ def _json(datos, status=200):
 def movil(request):
     datos = {
         'usuario': request.user.get_full_name() or request.user.username,
-        'pasos': [{'clave': k, 'nombre': v} for k, v in srv.PASOS.items()],
+        # v1.117.27: lo primero son sus solicitudes de recojo; los demás pasos van en «Otras tareas»
+        'solicitudes': srv.solicitudes_por_recoger(request.user),
+        'recojo': srv.PASOS['RECOJO'],
+        'pasos': [{'clave': k, 'nombre': v} for k, v in srv.PASOS.items() if k != 'RECOJO'],
         'pide_foto': srv.PIDE_FOTO,
         'al_llegar': srv.AL_LLEGAR,  # v1.117.23: al recibir en destino, a reparto o a custodia
         'puede': puede(request.user, 'operador_logistico.operar'),
@@ -54,13 +57,24 @@ def movil(request):
 @require_GET
 def pendientes(request):
     paso = request.GET.get('paso', '')
-    return _json({'paso': paso, 'items': srv.pendientes(request.user, paso), **_recojo(request.user, paso)})
+    sol = _solicitud(request.GET)
+    return _json({'paso': paso, 'items': srv.pendientes(request.user, paso, sol), **_recojo(request.user, paso, sol)})
 
 
-def _recojo(usuario, paso):
-    """v1.117.20: la solicitud que el operador está recogiendo guía por guía, para el botón «Terminar recojo»."""
+def _solicitud(datos):
+    """v1.117.27: la solicitud de recojo que el operador eligió en el celular."""
+    from .models import SolicitudRecojo
+    valor = datos.get('solicitud', '')
+    return SolicitudRecojo.objects.select_related('cliente').filter(pk=valor).first() if valor.isdigit() else None
+
+
+def _recojo(usuario, paso, sol=None):
+    """v1.117.20: la solicitud que el operador está recogiendo guía por guía, para el botón «Terminar recojo».
+    v1.117.27: la que eligió en el celular, con su avance, para «Escanear la siguiente» o «Finalizar»."""
     if paso != 'RECOJO':
         return {}
+    if sol is not None:
+        return {'recojo': srv.avance_recojo(sol)}
     return {'recojo': srv.recojo_abierto(srv.solicitud_en_recojo(usuario))}
 
 
@@ -72,11 +86,13 @@ def _ident(request):
 @login_required
 @require_POST
 def verificar(request):
+    sol = _solicitud(request.POST)
     try:
-        info = srv.verificar(request.user, request.POST.get('paso', ''), request.POST.get('qr', ''), _ident(request))
+        info = srv.verificar(request.user, request.POST.get('paso', ''), request.POST.get('qr', ''), _ident(request),
+                             sol)
     except srv.ErrorOperador as exc:
         return _json({'ok': False, 'repetida': exc.repetida, 'mensaje': str(exc),
-                      **_recojo(request.user, request.POST.get('paso', ''))})
+                      **_recojo(request.user, request.POST.get('paso', ''), sol)})
     return _json({'ok': True, **info})
 
 
@@ -98,18 +114,27 @@ def registrar(request):
     if not puede(request.user, 'operador_logistico.operar'):
         raise PermissionDenied
     P = request.POST
+    sol = _solicitud(P)
     try:
         mensaje = srv.registrar(request.user, P.get('paso', ''), P.get('qr', ''), _ident(request),
                                 request.FILES.get('foto'), P.get('dni', ''), P.get('firma', ''), P.get('latitud'),
-                                P.get('longitud'), _cuando(P.get('cuando')), P.get('destino', ''), P.get('numero', ''))
+                                P.get('longitud'), _cuando(P.get('cuando')), P.get('destino', ''), P.get('numero', ''),
+                                sol)
     except srv.ErrorOperador as exc:
         # un envío repetido (se reintentó sin señal) ya quedó registrado: para el celular está bien
         return _json({'ok': exc.repetida, 'repetida': exc.repetida, 'mensaje': str(exc), 'id_local': P.get('id_local'),
-                      **_recojo(request.user, P.get('paso', ''))})
+                      **_recojo(request.user, P.get('paso', ''), _fresca(sol))})
     except (ErrorSustento, ErrorXML) as exc:
         return _json({'ok': False, 'mensaje': str(exc), 'id_local': P.get('id_local')})
     return _json({'ok': True, 'mensaje': mensaje, 'id_local': P.get('id_local'),
-                  **_recojo(request.user, P.get('paso', ''))})
+                  **_recojo(request.user, P.get('paso', ''), _fresca(sol))})
+
+
+def _fresca(sol):
+    if sol is None:
+        return None
+    sol.refresh_from_db()
+    return sol
 
 
 @login_required

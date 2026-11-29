@@ -3,6 +3,12 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.27 — 28/11/2026 · Operador logístico: en el celular, primero la solicitud de recojo
+- **Primero la solicitud.** Al entrar a la app del celular, el operador ve «Mis solicitudes de recojo» en el orden de su ruta (cliente, almacén, distrito, bultos y avance) y elige la del cliente donde está; recién ahí escanea. Ya no aparecen los pasos en la pantalla principal.
+- **Varias guías por solicitud.** Cada guía escaneada entra a la solicitud elegida (aunque no haya llegado por XML) y la solicitud ya no se cierra sola con la primera guía. Si la guía es de otra solicitud o de otro cliente, se avisa en rojo y no se registra.
+- **«Escanear la siguiente» o «Finalizar».** Tras confirmar cada guía aparecen las dos opciones. «Finalizar» cierra la solicitud (Atendida); si faltan guías que llegaron por XML, avisa cuáles y quedan como «sin escanear». Primero envía lo que quedó guardado en el teléfono sin señal.
+- **Otras tareas en un menú aparte.** Entrega en la agencia, recojo en la agencia de destino, salida a reparto y entrega al destinatario están en el botón «Otras tareas».
+
 ## v1.117.26 — 28/11/2026 · Operador logístico: «Sugerir rutas» primero por operador y luego por cercanía
 - **Primero por operador.** La solicitud que ya tiene operador asignado va a la ruta de ese operador (antes se ignoraba y la sugerencia armaba rutas por zona).
 - **Luego por cercanía.** Las demás van al operador que vive más cerca, empezando por la parada más cercana a alguno de ellos y así hasta la más lejana, sin pasar la capacidad de la unidad; con un solo operador, todo va a su ruta. Si el operador ya tiene una ruta del día en «Armando», se le agregan ahí.

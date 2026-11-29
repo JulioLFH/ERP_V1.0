@@ -42,7 +42,10 @@ label{display:block;font-size:22px;font-weight:700;margin:8px 0}
 .oculto{display:none!important}
 #al-llegar{display:grid;gap:10px;margin:14px 0}
 #al-llegar button.elegido{outline:4px solid var(--ok,#1e7a50);background:#e8f5ee}
-#confirmar:not(.oculto)~.terminar-recojo,#confirmar:not(.oculto)~.terminar-nota{display:none!important}
+#confirmar:not(.oculto)~.terminar-recojo,#confirmar:not(.oculto)~.terminar-nota,#confirmar:not(.oculto)~#a-solicitudes{display:none!important}
+.item b.sol{display:block;font-size:26px}
+.item .avance{color:var(--ok);font-weight:700}
+.item .avance.cero{color:var(--m);font-weight:500}
 .ruta{margin-bottom:22px;border-bottom:3px solid var(--b);padding-bottom:8px}
 a.grande{text-decoration:none}
 .item.hecha{opacity:.55;cursor:default}
@@ -50,35 +53,42 @@ a.grande{text-decoration:none}
 </head><body>
 <header><b id="cabecera">Operador logístico</b><span id="red">En línea</span></header>
 <main>
-  <!-- 1. ¿Qué está haciendo? -->
+  <!-- 1. v1.117.27: primero elige la solicitud de recojo; los demás pasos van en «Otras tareas» -->
   <section class="pantalla activa" id="p-inicio">
     {% if ruta %}<div class="ruta" id="mi-ruta">
       <h1>Mi ruta de hoy</h1>
       <p class="nota">{{ ruta.numero }} · {{ ruta.zona }}{% if ruta.placa %} · {{ ruta.placa }}{% endif %} · {{ hechas }} de {{ paradas|length }} recogidas</p>
       {% if google %}<a class="grande verde" href="{{ google }}" target="_blank" rel="noopener">Abrir la ruta en Google Maps<small>las paradas que faltan, en orden</small></a>{% endif %}
       {% if entregas %}<p class="nota"><b>Al terminar, deje la carga en:</b>{% for e in entregas %}<br>{{ e.agencia.nombre|default:'agencia por definir' }}{% if e.direccion %} · {{ e.direccion }}{% endif %} ({{ e.destinos|join:', ' }}){% endfor %}</p>{% endif %}
-      {% for d in paradas %}<div class="item{% if d.sol.estado != 'ASIGNADO' %} hecha{% endif %}"><b>{{ forloop.counter }}. {{ d.sol.cliente.nombre }}</b>{% if d.sol.estado != 'ASIGNADO' %} ✔{% endif %}
-        <small>{{ d.sol.almacen }}{% if d.distrito %} · {{ d.distrito }}{% endif %} · {{ d.bultos }} bulto(s)</small>
-        {% if d.sol.contacto %}<small>{{ d.sol.contacto }}</small>{% endif %}</div>{% endfor %}
     </div>{% endif %}
-    <h1>¿Qué está haciendo?</h1>
-    <div id="pasos"></div>
+    <h1>Mis solicitudes de recojo</h1>
+    <p class="nota">Elija la solicitud del cliente donde está y escanee sus guías.</p>
+    <div id="solicitudes"></div>
+    <button class="grande sec" data-ir="p-tareas" type="button">Otras tareas<small>entrega en la agencia, llegada a destino, reparto y entrega</small></button>
     <div id="problemas"></div>
     {% if datos.puede %}<button class="grande sec" id="mi-salida" type="button">Guardar mi ubicación como punto de partida</button>
     <p class="nota" id="mi-salida-msg">Hágalo desde donde sale a recoger (su casa): la ruta se programa desde ahí.</p>{% endif %}
     <p class="nota">{{ datos.usuario }} · <a href="{{ datos.urls.sistema }}">Sistema completo</a> · v{{ version }}</p>
   </section>
 
+  <!-- 1b. Otras tareas (menú aparte) -->
+  <section class="pantalla" id="p-tareas">
+    <h1>Otras tareas</h1>
+    <div id="pasos"></div>
+    <button class="enlace" data-ir="p-inicio" type="button">‹ Mis solicitudes de recojo</button>
+  </section>
+
   <!-- 2. Escanear -->
   <section class="pantalla" id="p-escanear">
     <h1 id="titulo-paso"></h1>
+    <p class="nota oculto" id="sol-elegida"></p>
     <button class="grande" id="escanear" type="button">Escanear</button>
     <video id="video" class="oculto" playsinline muted></video>
     <button class="grande sec oculto" id="detener" type="button">Cerrar la cámara</button>
     <input type="file" id="foto-qr" accept="image/*" capture="environment" class="oculto">
     <button class="enlace" id="ver-lista" type="button">¿No se lee el código? Elegir de la lista</button>
-    <button class="grande sec oculto terminar-recojo" type="button"></button>
-    <p class="nota oculto terminar-nota">Use «Terminar recojo» solo si un bulto no está: las guías que faltan quedan como «sin escanear».</p>
+    <button class="grande verde oculto terminar-recojo" type="button"></button>
+    <p class="nota oculto terminar-nota">Toque «Finalizar» cuando ya escaneó todas las guías del cliente.</p>
     <button class="enlace" data-volver type="button">‹ Volver</button>
   </section>
 
@@ -110,9 +120,10 @@ a.grande{text-decoration:none}
     </div>
     <div id="al-llegar" class="oculto"></div>
     <button class="grande verde" id="confirmar" type="button">Confirmar</button>
-    <button class="grande sec" id="otra-vez" type="button">Volver a escanear</button>
-    <button class="grande sec oculto terminar-recojo" type="button"></button>
-    <p class="nota oculto terminar-nota">Use «Terminar recojo» solo si un bulto no está: las guías que faltan quedan como «sin escanear».</p>
+    <button class="grande" id="otra-vez" type="button">Volver a escanear</button>
+    <button class="grande verde oculto terminar-recojo" type="button"></button>
+    <p class="nota oculto terminar-nota">Toque «Finalizar» cuando ya escaneó todas las guías del cliente.</p>
+    <button class="enlace oculto" id="a-solicitudes" type="button">‹ Mis solicitudes de recojo</button>
   </section>
 </main>
 {{ datos|json_script:"datos-app" }}
