@@ -301,6 +301,7 @@ def _guia_desde_qr(lectura, cliente, solicitud, usuario):
     datos = getattr(lectura, 'datos', None)
     if datos is None and lectura.url:
         datos = lector_qr.obtener_datos_de_enlace(lectura.url)
+        lectura.datos = datos
     guia = GuiaCliente(cliente=cliente, solicitud=solicitud, emisor_ruc=lectura.ruc or cliente.numero_doc,
                        emisor_nombre=cliente.nombre if (lectura.ruc or cliente.numero_doc) == cliente.numero_doc
                        else '', tipo=lectura.tipo or '09', serie=serie, numero=numero, origen_datos='QR',
@@ -318,11 +319,44 @@ def _datos_qr(guia, datos):
         return
     for campo in ('emisor_nombre', 'fecha_emision', 'fecha_traslado', 'motivo_traslado', 'destinatario_tipo_doc',
                   'destinatario_doc', 'destinatario_nombre', 'partida_ubigeo', 'partida_direccion', 'llegada_ubigeo',
-                  'llegada_direccion', 'bultos', 'peso', 'unidad_peso'):
+                  'llegada_direccion', 'bultos', 'peso', 'unidad_peso', 'items'):
         if datos.get(campo):
             setattr(guia, campo, datos[campo])
     guia.poner_destino()
     _proponer_operador(guia)
+
+
+def _resumen_sunat(datos):
+    """v1.117.29: lo que el celular muestra de los datos leídos de SUNAT al escanear («· a LORETO · 119.41 kg · 37
+    ítems»), o «· datos pendientes» si no llegaron."""
+    if not datos:
+        return ' · datos pendientes'
+    from core import ubigeo
+    fila = ubigeo.tabla().get(datos.get('llegada_ubigeo') or '')
+    partes = [f'a {fila[2]} ({fila[0]})'.upper()] if fila else []
+    if datos.get('destinatario_nombre'):
+        partes.append(datos['destinatario_nombre'][:40])
+    if datos.get('peso'):
+        partes.append(f'{datos["peso"]} kg')
+    if datos.get('items'):
+        partes.append(f'{len(datos["items"])} ítem{"s" if len(datos["items"]) != 1 else ""}')
+    return ''.join(f' · {p}' for p in partes) or ' · datos pendientes'
+
+
+def _guardar_documento_sunat(guia, datos, usuario=None):
+    """v1.117.29: el documento que devolvió SUNAT por el QR (PDF, XML o .zip) queda como sustento de la guía, una
+    sola vez: se puede ver y volver a leer sin descargarlo de nuevo."""
+    doc = (datos or {}).get('documento')
+    if not doc or guia is None or guia.pk is None:
+        return
+    from core.sustentos import de, guardar_archivo, vincular
+    ext = (datos or {}).get('documento_ext') or 'pdf'
+    nombre = f'{guia.emisor_ruc}-09-{guia.serie}-{guia.numero}-SUNAT.{ext}'
+    if de(guia).filter(archivo__nombre=nombre).exists():
+        return
+    tipo = {'pdf': 'application/pdf', 'xml': 'application/xml', 'zip': 'application/zip'}.get(ext, '')
+    u = _usuario(usuario)
+    vincular(guia, guardar_archivo(None, u, datos=doc, nombre=nombre, tipo=tipo), u, 'Guía descargada de SUNAT (QR)')
 
 
 def _leer_sunat(lectura):
@@ -382,6 +416,7 @@ def _guia_de_qr(qr, guia_id, permitir_nueva=False, usuario=None):
                 _datos_qr(guia, lectura.datos)
                 guia.datos_completos = guia.datos_completos or bool(lectura.datos.get('completos'))
                 guia.save()
+                _guardar_documento_sunat(guia, lectura.datos, usuario)
     if guia is None and not permitir_nueva:
         guia = _guia_por_ultimo_tramo(lectura)
     if guia is None and not permitir_nueva:
@@ -477,8 +512,10 @@ def registrar_recojo(usuario, qr='', guia_id=None, latitud=None, longitud=None, 
             raise ErrorOperador('No hay una solicitud de recojo abierta para esta guía. Avise a logística.')
         guia = _guia_desde_qr(lectura, cliente or solicitud.cliente, solicitud, usuario)
         cambiar_estado(guia, EstadoLogistico.el_inicial().codigo, usuario, 'ESCANEO',
-                       'Guía creada al escanear su QR' + ('' if guia.datos_completos else ' (datos pendientes)'),
+                       'Guía creada al escanear su QR' + (' (datos de SUNAT)' if guia.datos_completos else
+                                                          ' (datos pendientes)'),
                        latitud, longitud, ahora)
+        _guardar_documento_sunat(guia, getattr(lectura, 'datos', None), usuario)
         _a_cotizacion(guia)
     elif lectura is not None and not guia.qr_texto:
         guia.qr_texto = lectura.texto
@@ -1166,7 +1203,8 @@ def verificar(usuario, paso, qr='', ident=None, solicitud=None):
         if sol is None:
             raise ErrorOperador('No hay una solicitud de recojo abierta para esta guía. Avise a logística.')
         numero = f'{lectura.serie}-{lectura.numero}' if lectura.identifica_guia else 'del código escaneado'
-        return {'titulo': (cliente or sol.cliente).nombre, 'detalle': f'Guía {numero} · solicitud {sol.numero}',
+        return {'titulo': (cliente or sol.cliente).nombre,
+                'detalle': f'Guía {numero}{_resumen_sunat(getattr(lectura, "datos", None))} · solicitud {sol.numero}',
                 'foto': '', 'dni': False}
     codigo = guia.estado.codigo
     if paso == 'RECOJO' and _posicion(codigo) >= _posicion('CONFIRMADO'):

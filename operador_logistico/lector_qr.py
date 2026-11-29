@@ -125,6 +125,10 @@ def obtener_datos_de_enlace(url):
         return None
     datos = leer_documento(contenido) if contenido else None
     if datos is not None:
+        # v1.117.29: el documento tal cual lo dio SUNAT, para guardarlo en la guía como sustento
+        datos['documento'] = contenido
+        datos['documento_ext'] = 'zip' if contenido[:2] == b'PK' else 'xml' if contenido.lstrip()[:1] == b'<' \
+            else 'pdf'
         _CACHE[url] = datos
         if len(_CACHE) > 200:
             _CACHE.pop(next(iter(_CACHE)))
@@ -160,11 +164,15 @@ def _sin_tildes(texto):
     return ''.join(c for c in unicodedata.normalize('NFD', texto) if unicodedata.category(c) != 'Mn')
 
 
-def _texto_pdf(contenido):
+def _texto_pdf(contenido, disposicion=False):
+    """Texto del PDF. disposicion=True: respeta la posición en la página (v1.117.29: en el PDF de SUNAT el texto
+    corrido deja los valores antes que sus etiquetas, en dos columnas)."""
     import io
     from pypdf import PdfReader
     try:
         lector = PdfReader(io.BytesIO(contenido))
+        if disposicion:
+            return '\n'.join((p.extract_text(extraction_mode='layout') or '') for p in lector.pages[:5])
         return '\n'.join((p.extract_text() or '') for p in lector.pages[:5])
     except Exception:
         return ''
@@ -208,8 +216,124 @@ ETIQUETAS = (r'Punto\s+de\s+partida|Punto\s+de\s+llegada|Datos\s+del|Destinatari
              r'Observaci[oó]n|Unidad\s+de\s+medida|Documentos?\s+relacionados?|Representaci[oó]n')
 
 
+def _columna(lineas, planas, etiqueta):
+    """Valor de una etiqueta según la disposición de la página: lo que sigue en su línea (hasta la otra columna) y
+    las líneas de abajo que siguen en la misma columna (direcciones en varias líneas)."""
+    patron = re.compile(etiqueta + r'\s*:?[ \t]*', re.I)
+    for i, plana in enumerate(planas):
+        m = patron.search(plana)
+        if not m:
+            continue
+        col = m.end()
+        linea = lineas[i] if len(lineas[i]) == len(plana) else plana
+        partes = [re.split(r'\s{3,}', linea[col:].strip())[0]] if linea[col:].strip() else []
+        for j in range(i + 1, len(lineas)):
+            sig = lineas[j] if len(lineas[j]) == len(planas[j]) else planas[j]
+            if not sig.strip():
+                continue
+            if col < 2 or sig[:col - 1].strip() or not sig[col - 1:].strip() or not partes:
+                break
+            partes.append(re.split(r'\s{3,}', sig.strip())[0])
+        return re.sub(r'\s+', ' ', ' '.join(partes)).strip(' :-')
+    return ''
+
+
+UNIDADES_PDF = {'UNIDAD': 'NIU', 'UNIDADES': 'NIU', 'CAJA': 'BX', 'CAJAS': 'BX', 'KILOGRAMO': 'KGM',
+                'KILOGRAMOS': 'KGM', 'PAQUETE': 'PK', 'BOLSA': 'BG', 'DOCENA': 'DZN', 'LITRO': 'LTR', 'METRO': 'MTR',
+                'MILLAR': 'MIL', 'ROLLO': 'RO', 'JUEGO': 'SET', 'PAR': 'PR', 'GALON': 'GLL', 'TONELADA': 'TNE'}
+DOC_DESTINATARIO = (r'(?:-\s*)?(REGISTRO\s+UNICO\s+DE\s+CONTRIBUYENTES|DOCUMENTO\s+NACIONAL\s+DE\s+IDENTIDAD|'
+                    r'CARNET\s+DE\s+EXTRANJERIA|PASAPORTE|RUC|DNI|C\.?E\.?)\s*(?:N[^\w\s]?|NRO\.?|NUMERO)?\s*:?\s*'
+                    r'(\d{8,12})')
+
+
 def leer_pdf(contenido):
-    """Datos de la guía desde el texto del PDF de SUNAT. Lo que no se encuentra queda vacío."""
+    """Datos de la guía desde el PDF de SUNAT. v1.117.29: se lee según la disposición de la página (etiqueta y valor
+    en la misma línea o en la misma columna); si no se puede, como texto corrido. Lo que no se encuentra queda vacío
+    (el PDF de SUNAT no trae el número de bultos: queda en 0 hasta completarlo)."""
+    disp = _texto_pdf(contenido, disposicion=True)
+    if disp.strip():
+        datos = _leer_disposicion(disp)
+        if datos is not None:
+            return datos
+    return _leer_corrido(contenido)
+
+
+def _leer_disposicion(texto):
+    lineas = [x.rstrip() for x in texto.splitlines()]
+    planas = [_sin_tildes(x) for x in lineas]
+    plano = '\n'.join(planas)
+    ruc = re.search(r'R\.?U\.?C\.?\s*(?:N[^\w\s]?)?\s*:?\s*(\d{11})', plano, re.I)
+    sn = re.search(r'N[^\w\s]?\s*([A-Z][A-Z0-9]{3})\s*[-–]\s*0*(\d{1,8})\b', plano) or \
+        re.search(r'\b([A-Z][A-Z0-9]{3})\s*[-–]\s*(?:N[^\w\s]*\s*)?0*(\d{1,8})\b', plano)
+    if not (ruc and sn):
+        return None
+    col = lambda etiqueta: _columna(lineas, planas, etiqueta)  # noqa: E731
+    # remitente: lo que está a la izquierda del RUC en su línea (o la línea de arriba)
+    n_linea = plano.count('\n', 0, ruc.start())
+    pos = ruc.start() - (plano.rfind('\n', 0, ruc.start()) + 1)
+    base = lineas[n_linea] if len(lineas[n_linea]) == len(planas[n_linea]) else planas[n_linea]
+    trozos = [p for p in re.split(r'\s{3,}', base[:pos].strip()) if p]
+    if not trozos:
+        arriba = next((x for x in reversed(lineas[:n_linea]) if x.strip()), '')
+        trozos = [p for p in re.split(r'\s{3,}', arriba.strip()) if p]
+    nombre_emisor = (trozos[-1] if trozos else '')[:200]
+    motivo_txt = _sin_tildes(col(r'Motivo\s+de(?:l)?\s+traslado')).upper()
+    motivo = next((c for nombre, c in MOTIVOS if nombre in motivo_txt), '13' if motivo_txt else '')
+    dest = col(r'(?:Datos\s+del\s+)?Destinatario')
+    dest_doc = re.search(DOC_DESTINATARIO, _sin_tildes(dest), re.I)
+    dest_nombre = dest
+    if dest_doc:  # «Mall Iquitos - REGISTRO ÚNICO DE CONTRIBUYENTES N° 2050…» o «RUC 2048… - DISTRIBUIDORA …»
+        dest_nombre = dest[:dest_doc.start()].strip(' -:,') or dest[dest_doc.end():]
+    dest_nombre = re.sub(r'\b(Raz[oó]n\s+social|Apellidos\s+y\s+nombres|Denominaci[oó]n)\b\s*:?', '', dest_nombre,
+                         flags=re.I)
+    peso_txt = col(r'Peso\s+bruto\s+total(?:\s+de\s+la\s+carga)?') or col(r'Peso\s+bruto')
+    m_peso = re.search(r'(\d[\d.,]*)', re.sub(r'\(\w+\)', '', peso_txt))
+    m_unidad = re.search(r'\((\w+)\)', peso_txt)
+    unidad = (col(r'Unidad\s+de\s+medida\s+del\s+peso\s+bruto') or (m_unidad.group(1) if m_unidad else '')
+              or 'KGM').upper()[:3]
+    bultos = re.search(r'(?:N[uú]mero|Cantidad)\s+de\s+bultos(?:\s+o\s+pallets)?\s*:?\s*(\d+)', plano, re.I)
+    partida = col(r'Punto\s+de\s+partida')
+    llegada = col(r'Punto\s+de\s+llegada')
+    from decimal import Decimal, InvalidOperation
+    try:
+        valor_peso = Decimal(m_peso.group(1).replace(',', '')) if m_peso else Decimal('0')
+    except InvalidOperation:
+        valor_peso = Decimal('0')
+    items = []
+    for linea in lineas:  # «1  NO  0000011309  …  0000011309 - CARTUCHERA LUCK AZUL  UNIDAD  3.00»
+        if not re.match(r'\s*\d{1,4}\s+(?:SI|NO)\s+\S', linea):
+            continue
+        partes = re.split(r'\s{2,}', linea.strip())
+        if len(partes) < 5 or not re.fullmatch(r'[\d.,]+', partes[-1]):
+            continue
+        codigo, descripcion = partes[2], partes[-3]
+        descripcion = re.sub(r'^' + re.escape(codigo) + r'\s*-\s*', '', descripcion)
+        unidad_item = _sin_tildes(partes[-2]).upper()
+        items.append({'descripcion': descripcion[:250], 'codigo': codigo[:30],
+                      'cantidad': partes[-1].replace(',', ''),
+                      'unidad': UNIDADES_PDF.get(unidad_item, unidad_item[:3] or 'NIU')})
+    datos = {
+        'tipo': '09', 'serie': sn.group(1).upper(), 'numero': str(int(sn.group(2))),
+        'emisor_ruc': ruc.group(1), 'emisor_nombre': nombre_emisor,
+        'fecha_emision': _fecha_pdf(col(r'Fecha\s+(?:y\s+hora\s+)?de\s+emision')),
+        'fecha_traslado': _fecha_pdf(col(r'Fecha\s+de\s+(?:inicio\s+de(?:l)?\s+traslado|entrega\s+de\s+bienes\s+al\s+'
+                                         r'transportista)')),
+        'motivo_traslado': motivo,
+        'destinatario_tipo_doc': ('6' if len(dest_doc.group(2)) == 11 else '1') if dest_doc else '',
+        'destinatario_doc': dest_doc.group(2) if dest_doc else '',
+        'destinatario_nombre': re.sub(r'\s+', ' ', dest_nombre).strip(' :-,')[:200],
+        'partida_direccion': partida[:250], 'partida_ubigeo': ubigeo_de_texto(partida),
+        'llegada_direccion': llegada[:250], 'llegada_ubigeo': ubigeo_de_texto(llegada),
+        'peso': valor_peso, 'unidad_peso': {'KG': 'KGM'}.get(unidad, unidad),
+        'bultos': int(bultos.group(1)) if bultos else 0, 'items': items,
+    }
+    datos['completos'] = bool(datos['llegada_direccion'] and datos['llegada_ubigeo'] and datos['partida_direccion']
+                              and datos['peso'] > 0)
+    return datos
+
+
+def _leer_corrido(contenido):
+    """Lectura anterior (texto corrido), por si el PDF no se puede leer según su disposición."""
     texto = _texto_pdf(contenido)
     if not texto.strip():
         return None  # PDF de imagen: sin texto que leer

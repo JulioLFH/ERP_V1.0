@@ -3,6 +3,12 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.29 — 29/11/2026 · Operador logístico: el QR de SUNAT carga todos los datos de la guía
+- **Lectura correcta del PDF de SUNAT.** Al escanear el QR de la guía, Ceiba descarga su PDF de SUNAT. Ese PDF pone partida y llegada en una segunda columna, con la dirección en varias líneas, y antes se leía como texto corrido: los valores quedaban cruzados («Partida: Datos del», «Llegada: Punto de Partida») y sin peso. Ahora se lee según la posición en la página: remitente, destinatario y su RUC, partida y llegada con su ubigeo, fechas, motivo, peso e ítems.
+- **El documento de SUNAT queda en la guía.** El PDF (o XML) que devuelve SUNAT se guarda como sustento de la guía («Guía descargada de SUNAT (QR)»), una sola vez, para verlo sin volver a descargarlo.
+- **El celular muestra los datos al escanear.** Ejemplo: «Guía T003-15108 · a SAN JUAN BAUTISTA (LORETO) · Mall Iquitos · 119.41 kg · 37 ítems». Si no llegaron, dice «datos pendientes».
+- El PDF de SUNAT no trae el número de bultos: queda en 0 hasta completarlo en la guía.
+
 ## v1.117.28 — 28/11/2026 · Operador logístico: «Finalizar» funciona en todos los celulares
 - **«Finalizar» no hacía nada en algunos celulares.** La confirmación usaba la ventana del navegador, que no aparece en los navegadores dentro de otras apps (por ejemplo, al abrir el enlace desde WhatsApp), y el recojo no se cerraba. Ahora es una pantalla de la app: «¿Finalizar el recojo?» con «Sí, finalizar» y «No, seguir escaneando», y avisa las guías que faltan.
 - **Vuelve solo al menú principal.** Al finalizar, el celular regresa a «Mis solicitudes de recojo» con el aviso «Recojo terminado» en verde.

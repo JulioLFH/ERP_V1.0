@@ -34,6 +34,50 @@ def pdf_texto(lineas):
     return bytes(salida)
 
 
+def pdf_posiciones(textos):
+    """PDF con cada texto en su posición (x, y): como el de SUNAT, a dos columnas."""
+    def esc(s):
+        return s.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+    flujo = ' '.join(f'BT /F1 8 Tf 1 0 0 1 {x} {y} Tm ({esc(t)}) Tj ET' for x, y, t in textos).encode('latin-1')
+    objetos = [b'<< /Type /Catalog /Pages 2 0 R >>',
+               b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+               b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Contents 4 0 R '
+               b'/Resources << /Font << /F1 5 0 R >> >> >>',
+               b'<< /Length %d >>\nstream\n' % len(flujo) + flujo + b'\nendstream',
+               b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>']
+    salida, posiciones = bytearray(b'%PDF-1.4\n'), []
+    for n, obj in enumerate(objetos, 1):
+        posiciones.append(len(salida))
+        salida += b'%d 0 obj\n' % n + obj + b'\nendobj\n'
+    xref = len(salida)
+    salida += b'xref\n0 %d\n0000000000 65535 f \n' % (len(objetos) + 1)
+    for pos in posiciones:
+        salida += b'%010d 00000 n \n' % pos
+    salida += b'trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % (len(objetos) + 1, xref)
+    return bytes(salida)
+
+
+def pdf_sunat_columnas(numero='00000555'):
+    """v1.117.29: la representación de SUNAT pone partida y llegada en la columna derecha, con la dirección en varias
+    líneas; en texto corrido los valores salen antes que sus etiquetas. Datos ficticios."""
+    return pdf_posiciones([
+        (100, 800, 'CLIENTE LOGÍSTICO SAC'), (430, 800, f'RUC N°{RUC_CLIENTE}'),
+        (430, 788, f'N° EG07 - {numero}'),
+        (100, 770, 'Fecha y hora de emisión :'), (220, 770, '27/11/2026 05:08 PM'),
+        (30, 750, 'Fecha de entrega de Bienes al  transportista:27/11/2026'), (300, 750, 'Punto de Partida'),
+        (380, 750, 'AV. EL SOL 123 PARQUE INDUSTRIAL -'), (380, 740, 'VILLA EL SALVADOR - LIMA - LIMA'),
+        (30, 725, 'Motivo de Traslado :Venta'),
+        (300, 710, 'Punto de llegada'), (380, 710, 'AV. GRAU 820, PIURA - VEINTISEIS DE'),
+        (380, 700, 'OCTUBRE - PIURA - PIURA'),
+        (30, 685, 'Datos del Destinatario :BODEGAS PIURA SAC - REGISTRO ÚNICO DE CONTRIBUYENTES N° 20481234567'),
+        (30, 665, 'Bienes por transportar:'),
+        (30, 650, '1'), (60, 650, 'NO'), (100, 650, '0000011309'), (250, 650, '0000011309 - CAJAS DE REPUESTOS'),
+        (460, 650, 'CAJA'), (540, 650, '6.00'),
+        (30, 630, 'Unidad de Medida del Peso Bruto:'), (220, 630, 'KGM'),
+        (30, 620, 'Peso Bruto total de la carga:'), (220, 620, '85.50'),
+    ])
+
+
 def pdf_gre(ruc=RUC_CLIENTE, serie='EG07', numero='00000088'):
     return pdf_texto([
         'GUÍA DE REMISIÓN ELECTRÓNICA REMITENTE',
@@ -68,6 +112,33 @@ class QRSunatTest(Base):
         self.assertEqual(d['destinatario_nombre'], 'DISTRIBUIDORA NORTE PIURA SAC')
         self.assertEqual(str(d['fecha_traslado']), '2026-11-27')
         self.assertTrue(d['completos'])
+
+    def test_lee_el_pdf_de_sunat_a_dos_columnas(self):
+        d = lector_qr.leer_documento(pdf_sunat_columnas())
+        self.assertEqual((d['emisor_ruc'], d['emisor_nombre'], d['serie'], d['numero']),
+                         (RUC_CLIENTE, 'CLIENTE LOGÍSTICO SAC', 'EG07', '555'))
+        self.assertEqual(d['partida_direccion'], 'AV. EL SOL 123 PARQUE INDUSTRIAL - VILLA EL SALVADOR - LIMA - LIMA')
+        self.assertEqual(d['llegada_direccion'], 'AV. GRAU 820, PIURA - VEINTISEIS DE OCTUBRE - PIURA - PIURA')
+        self.assertEqual((d['partida_ubigeo'], d['llegada_ubigeo']), ('150142', '200115'))
+        self.assertEqual((d['destinatario_nombre'], d['destinatario_doc'], d['destinatario_tipo_doc']),
+                         ('BODEGAS PIURA SAC', '20481234567', '6'))
+        self.assertEqual((d['peso'], d['unidad_peso'], d['motivo_traslado']), (D('85.50'), 'KGM', '01'))
+        self.assertEqual((str(d['fecha_emision']), str(d['fecha_traslado'])), ('2026-11-27', '2026-11-27'))
+        self.assertEqual(d['items'], [{'descripcion': 'CAJAS DE REPUESTOS', 'codigo': '0000011309',
+                                       'cantidad': '6.00', 'unidad': 'BX'}])
+        self.assertEqual(d['bultos'], 0)  # el PDF de SUNAT no trae los bultos
+        self.assertTrue(d['completos'])
+
+    def test_el_documento_de_sunat_queda_en_la_guia(self):
+        from core.sustentos import de
+        with patch.object(lector_qr, '_descargar', return_value=pdf_sunat_columnas('00000777')):
+            g = srv.registrar_recojo(self.admin, URL, solicitud=self.sol)
+        g.refresh_from_db()
+        self.assertEqual((g.numero, g.datos_completos, g.departamento, len(g.items)), ('777', True, 'PIURA', 1))
+        docs = list(de(g))
+        self.assertEqual([s.archivo.nombre for s in docs], [f'{RUC_CLIENTE}-09-EG07-777-SUNAT.pdf'])
+        self.assertEqual(docs[0].descripcion, 'Guía descargada de SUNAT (QR)')
+        self.assertIn('datos de SUNAT', g.bitacora.first().detalle)
 
     def test_solo_descarga_enlaces_https_de_sunat(self):
         self.assertTrue(lector_qr.es_enlace_sunat(URL))
