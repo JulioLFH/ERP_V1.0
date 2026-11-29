@@ -286,6 +286,40 @@ def completar_manual(guia, usuario=None, destinatario_doc='', destinatario_nombr
     return guia
 
 
+def completar_desde_sunat(guia, usuario=None, datos=None, origen='PANTALLA'):
+    """v1.117.30: vuelve a leer de SUNAT (por el enlace de su QR) la guía que quedó sin datos porque SUNAT tardó o no
+    respondió. Si quedó como «QR-…» toma su serie y número reales. True si llegaron datos."""
+    if guia.datos_completos or not lector_qr.es_enlace_sunat(guia.qr_texto):
+        return False
+    datos = datos or lector_qr.obtener_datos_de_enlace(guia.qr_texto)
+    if not datos:
+        return False
+    with transaction.atomic():
+        guia = GuiaCliente.objects.select_for_update().get(pk=guia.pk)
+        if guia.serie == 'QR' and datos.get('serie') and datos.get('numero'):
+            ruc = datos.get('emisor_ruc') or guia.emisor_ruc
+            otra = GuiaCliente.objects.filter(emisor_ruc=ruc, tipo='09', serie=datos['serie'],
+                                              numero=datos['numero']).exclude(pk=guia.pk).exists()
+            if not otra:
+                guia.emisor_ruc, guia.serie, guia.numero = ruc, datos['serie'], datos['numero']
+        _datos_qr(guia, datos)
+        guia.datos_completos = guia.datos_completos or bool(datos.get('completos'))
+        guia.save()
+        _guardar_documento_sunat(guia, datos, usuario)
+        BitacoraEstado.objects.create(guia=guia, de=guia.estado.nombre, a=guia.estado.nombre, estado=guia.estado,
+                                      usuario=_usuario(usuario), origen=origen,
+                                      detalle=f'Datos leídos de SUNAT (QR): {guia.numero_completo}'
+                                              + (f', llegada a {guia.destino}' if guia.destino else ''))
+        if guia.consolidado_id and guia.consolidado.abierto and guia.consolidado.departamento != guia.departamento:
+            anterior = guia.consolidado
+            guia.consolidado = None
+            guia.save(update_fields=['consolidado'])
+            _anular_si_vacio(anterior)
+        asignar_grupo(guia)
+        _a_cotizacion(guia)
+    return True
+
+
 def _a_cotizacion(guia):
     """v1.117.21: la guía entra (o se actualiza) en la cotización en borrador de su solicitud."""
     from .cotizacion import al_cargar_guia
@@ -417,6 +451,10 @@ def _guia_de_qr(qr, guia_id, permitir_nueva=False, usuario=None):
                 guia.datos_completos = guia.datos_completos or bool(lectura.datos.get('completos'))
                 guia.save()
                 _guardar_documento_sunat(guia, lectura.datos, usuario)
+    elif not guia.datos_completos and lectura.clase == 'ENLACE' and lector_qr.es_enlace_sunat(lectura.url):
+        # v1.117.30: escaneada antes sin datos (SUNAT tardó): al volver a escanear se intenta otra vez
+        if completar_desde_sunat(guia, usuario, origen='ESCANEO'):
+            guia = GuiaCliente.objects.select_related('estado').get(pk=guia.pk)
     if guia is None and not permitir_nueva:
         guia = _guia_por_ultimo_tramo(lectura)
     if guia is None and not permitir_nueva:

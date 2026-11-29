@@ -3,6 +3,11 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.30 — 29/11/2026 · Operador logístico: si SUNAT tarda, se espera más y se puede reintentar
+- **Más tiempo para SUNAT.** Al escanear el QR, Ceiba espera hasta 45 segundos a que SUNAT entregue la guía (antes 15: SUNAT a veces tarda más y la guía quedaba «QR-…» sin datos). El celular muestra «Leyendo la guía en SUNAT…» mientras tanto.
+- **Volver a escanear la completa.** Si la guía quedó sin datos porque SUNAT no respondió, al escanearla de nuevo se vuelve a leer de SUNAT: toma su serie y número reales, sus datos, su grupo de destino y el PDF como sustento.
+- **Botón «Leer otra vez de SUNAT»** en la guía del sistema, para completarla sin volver a escanear.
+
 ## v1.117.29 — 29/11/2026 · Operador logístico: el QR de SUNAT carga todos los datos de la guía
 - **Lectura correcta del PDF de SUNAT.** Al escanear el QR de la guía, Ceiba descarga su PDF de SUNAT. Ese PDF pone partida y llegada en una segunda columna, con la dirección en varias líneas, y antes se leía como texto corrido: los valores quedaban cruzados («Partida: Datos del», «Llegada: Punto de Partida») y sin peso. Ahora se lee según la posición en la página: remitente, destinatario y su RUC, partida y llegada con su ubigeo, fechas, motivo, peso e ítems.
 - **El documento de SUNAT queda en la guía.** El PDF (o XML) que devuelve SUNAT se guarda como sustento de la guía («Guía descargada de SUNAT (QR)»), una sola vez, para verlo sin volver a descargarlo.

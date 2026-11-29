@@ -5,7 +5,8 @@
   <h1 class="page-title mb-0">Guía {{ g.numero_completo }} {% include 'operador_logistico/_estado.html' with e=g.estado %}</h1>
   <a href="{% url 'operador_logistico:guias' %}" class="btn btn-sm btn-outline-secondary">‹ Guías</a>
 </div>
-{% if not g.datos_completos %}<div class="alert alert-warning small">Se escaneó su QR pero aún no tiene sus datos (remitente, destinatario, llegada, bultos, peso e ítems). Cárguelos con el XML de la guía{% if g.qr_texto %}. QR leído: <code>{{ g.qr_texto|truncatechars:120 }}</code>{% endif %}.</div>{% endif %}
+{% if not g.datos_completos %}<div class="alert alert-warning small">Se escaneó su QR pero aún no tiene sus datos (remitente, destinatario, llegada, bultos, peso e ítems). {% if qr_sunat %}SUNAT no respondió a tiempo: vuelva a leerla de SUNAT, o cárguela con el XML de la guía{% else %}Cárguelos con el XML de la guía{% endif %}{% if g.qr_texto %}. QR leído: <code>{{ g.qr_texto|truncatechars:120 }}</code>{% endif %}.
+  {% if qr_sunat %}<form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="accion" value="sunat"><button class="btn btn-sm btn-warning">Leer otra vez de SUNAT</button> <span class="text-muted">puede tardar hasta un minuto</span></form>{% endif %}</div>{% endif %}
 <div class="row g-3">
   <div class="col-lg-8"><div class="card h-100"><div class="card-body small"><dl class="row mb-0">
     <dt class="col-sm-3">Remitente</dt><dd class="col-sm-9">{{ g.emisor_nombre|default:'—' }} (RUC {{ g.emisor_ruc }}) · cliente {{ g.cliente.nombre }}</dd>

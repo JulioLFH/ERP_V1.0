@@ -72,7 +72,7 @@ def _datos_del_enlace(lectura):
 # la guía (PDF; si fuera el XML o un .zip con el XML, también se lee). Solo se descargan enlaces https de sunat.gob.pe
 # (nunca otra dirección que venga en un QR), con tiempo y tamaño limitados. Lo que el PDF no trae claro queda
 # pendiente: nunca se inventa. VALIDAR con 5 a 10 guías reales: el formato del PDF de SUNAT puede cambiar.
-TIEMPO_SUNAT = 15
+TIEMPO_SUNAT = 45  # v1.117.30: SUNAT a veces tarda más de 15 s en armar el PDF
 MAX_BYTES = 5 * 1024 * 1024
 _CACHE = {}  # url -> datos (el celular verifica y luego confirma: una sola descarga)
 

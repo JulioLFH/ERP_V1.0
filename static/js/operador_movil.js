@@ -319,6 +319,7 @@
     $('pide-numero').classList.toggle('oculto', !pide.numero);  // v1.117.25: guía de envío de la agencia
     $('numero').value = '';
     $('confirmar').classList.toggle('oculto', !ok);
+    $('otra-vez').classList.remove('oculto');
     $('tomar-foto').textContent = pide.foto || 'Tomar foto';
     estado.foto = null; $('vista-foto').style.display = 'none'; $('dni').value = ''; limpiarFirma();
     pintarLlegada(ok && estado.paso === 'LLEGADA');
@@ -357,6 +358,12 @@
     var f = new FormData(); f.append('paso', estado.paso); f.append('qr', estado.qr); if (id) f.append('id', id);
     if (estado.paso === 'RECOJO' && estado.sol) f.append('solicitud', estado.sol.solicitud);
     if (!navigator.onLine) return sinSenal(qr, item);
+    if (/^https:\/\/[^/]*sunat\.gob\.pe\//i.test(estado.qr)) {  // v1.117.30: SUNAT puede tardar en responder
+      mostrar('amb', '…', 'Leyendo la guía en SUNAT…', 'Espere: puede tardar hasta un minuto.');
+      $('confirmar').classList.add('oculto'); $('otra-vez').classList.add('oculto');
+      document.querySelectorAll('.terminar-recojo, .terminar-nota').forEach(function (x) { x.classList.add('oculto'); });
+      ir('p-resultado');
+    }
     post(D.urls.verificar, f).then(function (j) {
       if (j.ok) {
         estado.info = j; bien(); mostrar('ok', '✓', j.titulo, j.detalle); prepararResultado(true);

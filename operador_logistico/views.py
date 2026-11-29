@@ -13,6 +13,7 @@ from django.utils import timezone
 from core.models import Tercero
 from core.permisos import puede
 
+from . import lector_qr
 from . import servicios as srv
 from .cotizacion import cotizacion_de
 from .forms import (ClienteLogisticoForm, ConfigForm, EmitirForm, EstadoForm, SolicitudForm, TransportistaForm)
@@ -178,13 +179,21 @@ def guia(request, pk):
                                      P.get('peso'))
                 messages.success(request, f'Datos de la guía completados: va a {g.destino} '
                                           f'({g.consolidado.numero if g.consolidado_id else "sin grupo"}).')
+            elif accion == 'sunat':  # v1.117.30: SUNAT no respondió a tiempo al escanear
+                if not srv.completar_desde_sunat(g, request.user):
+                    raise srv.ErrorOperador('SUNAT no respondió o no devolvió la guía. Intente en unos minutos o '
+                                            'cárguela con su XML.')
+                g.refresh_from_db()
+                messages.success(request, f'Datos leídos de SUNAT: guía {g.numero_completo}'
+                                          + (f', va a {g.destino}.' if g.destino else '.'))
         except (srv.ErrorOperador, ErrorXML) as exc:
             _error(request, exc)
         return redirect('operador_logistico:guia', pk)
     return render(request, 'operador_logistico/guia.html', {
         'g': g, 'bitacora': g.bitacora.select_related('usuario', 'estado'),
         'estados': EstadoLogistico.objects.filter(activo=True),
-        'planificar': puede(request.user, 'operador_logistico.planificar')})
+        'planificar': puede(request.user, 'operador_logistico.planificar'),
+        'qr_sunat': not g.datos_completos and lector_qr.es_enlace_sunat(g.qr_texto)})
 
 
 # ---------------------------------------------------------------- planificación

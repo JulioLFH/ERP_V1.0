@@ -140,6 +140,38 @@ class QRSunatTest(Base):
         self.assertEqual(docs[0].descripcion, 'Guía descargada de SUNAT (QR)')
         self.assertIn('datos de SUNAT', g.bitacora.first().detalle)
 
+    def test_sunat_lento_se_reintenta_al_volver_a_escanear(self):
+        """v1.117.30: SUNAT tardó y la guía quedó «QR-…» sin datos; al escanearla otra vez se completa."""
+        with patch.object(lector_qr, '_descargar', side_effect=TimeoutError('The read operation timed out')):
+            g = srv.registrar_recojo(self.admin, URL, solicitud=self.sol)
+        g.refresh_from_db()
+        self.assertEqual((g.serie, g.datos_completos), ('QR', False))
+        with patch.object(lector_qr, '_descargar', return_value=pdf_sunat_columnas('00000901')):
+            with self.assertRaises(srv.ErrorOperador) as e:  # ya estaba recogida: solo se completan sus datos
+                srv.verificar(self.admin, 'RECOJO', URL, solicitud=self.sol)
+        self.assertIn('EG07-901 ya fue recogida', str(e.exception))
+        g.refresh_from_db()
+        self.assertEqual((g.serie, g.numero, g.datos_completos, g.departamento, g.estado.codigo),
+                         ('EG07', '901', True, 'PIURA', 'CONFIRMADO'))
+        self.assertTrue(g.bitacora.filter(detalle__startswith='Datos leídos de SUNAT (QR): EG07-901').exists())
+        from core.sustentos import de
+        self.assertEqual(de(g).count(), 1)
+
+    def test_boton_leer_otra_vez_de_sunat(self):
+        from django.urls import reverse
+        with patch.object(lector_qr, '_descargar', side_effect=TimeoutError('lento')):
+            g = srv.registrar_recojo(self.admin, URL, solicitud=self.sol)
+        self.client.force_login(self.admin)
+        url = reverse('operador_logistico:guia', args=[g.pk])
+        self.assertContains(self.client.get(url), 'Leer otra vez de SUNAT')
+        with patch.object(lector_qr, '_descargar', side_effect=TimeoutError('lento')):
+            r = self.client.post(url, {'accion': 'sunat'}, follow=True)
+        self.assertContains(r, 'SUNAT no respondió')
+        with patch.object(lector_qr, '_descargar', return_value=pdf_sunat_columnas('00000902')):
+            r = self.client.post(url, {'accion': 'sunat'}, follow=True)
+        self.assertContains(r, 'Datos leídos de SUNAT: guía EG07-902, va a PIURA.')
+        self.assertNotContains(r, 'Leer otra vez de SUNAT')
+
     def test_solo_descarga_enlaces_https_de_sunat(self):
         self.assertTrue(lector_qr.es_enlace_sunat(URL))
         for otro in ('http://e-factura.sunat.gob.pe/x', 'https://sunat.gob.pe.malo.com/x', 'https://evil.com/?sunat.gob.pe',
