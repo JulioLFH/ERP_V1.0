@@ -47,7 +47,6 @@ def s_cliente(t):
     p = servicios.perfil(t)
     return {'documento': t.numero_doc, 'nombre': t.nombre, 'activo': t.activo,
             'habilitado': bool(p and p.habilitado),
-            'servicio_logistico': bool(p and p.servicio_logistico),
             'con_contrato': bool(p and p.con_contrato),
             'almacen': (p.direccion_recojo if p else t.direccion) or '',
             'contacto': (p.contacto if p else '') or '',

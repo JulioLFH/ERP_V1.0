@@ -35,7 +35,8 @@ def tablero(request):
         'estados': estados,
         'solicitudes': SolicitudRecojo.objects.filter(estado='ASIGNADO').select_related('cliente', 'operador')[:20],
         'grupos': Consolidado.objects.filter(estado__in=('ARMANDO', 'CONFIRMADO')).annotate(n=Count('guias'))[:20],
-        'en_trayecto': Consolidado.objects.filter(estado='EN_TRAYECTO').select_related('guia', 'transportista')[:20],
+        'en_trayecto': Consolidado.objects.filter(estado__in=('EMITIDO', 'EN_TRAYECTO'))
+        .select_related('guia', 'transportista')[:20],
         'entregadas_hoy': GuiaCliente.objects.filter(entregado_en__date=hoy).count(),
         'pendientes_datos': GuiaCliente.objects.filter(datos_completos=False).exclude(estado__codigo='ENTREGADO').count(),
     })
@@ -170,6 +171,13 @@ def guia(request, pk):
                 grupo = Consolidado.objects.filter(pk=request.POST.get('grupo') or 0).first()
                 srv.mover_guia(g, grupo, request.user)
                 messages.success(request, 'Guía movida.')
+            elif accion == 'datos':  # v1.117.25: guía escaneada sin XML, datos de la guía impresa
+                P = request.POST
+                srv.completar_manual(g, request.user, P.get('destinatario_doc', ''), P.get('destinatario_nombre', ''),
+                                     P.get('llegada_ubigeo', ''), P.get('llegada_direccion', ''), P.get('bultos'),
+                                     P.get('peso'))
+                messages.success(request, f'Datos de la guía completados: va a {g.destino} '
+                                          f'({g.consolidado.numero if g.consolidado_id else "sin grupo"}).')
         except (srv.ErrorOperador, ErrorXML) as exc:
             _error(request, exc)
         return redirect('operador_logistico:guia', pk)
@@ -221,9 +229,17 @@ def _guardar_plan(request):
     transportista = _transportistas().filter(pk=valor if valor.isdigit() else 0).first() if valor else None
     if valor and transportista is None:
         raise srv.ErrorOperador('Elija la agencia o transportista de la lista (proveedores).')
+    from django.utils.dateparse import parse_date
+    texto = (P.get('fecha_envio') or '').strip()
+    try:
+        fecha_envio = parse_date(texto) if texto else None
+    except ValueError:
+        fecha_envio = None
+    if texto and fecha_envio is None:
+        raise srv.ErrorOperador('La fecha de envío no es válida.')
     srv.planificar_destino(grupo, request.user, transportista, P.get('embarque_ubigeo', ''),
                            P.get('embarque_direccion', ''), P.get('llegada_ubigeo', ''), P.get('llegada_direccion', ''),
-                           _operador_post(request))
+                           _operador_post(request), fecha_envio)
     messages.success(request, f'Ruta de destino de {grupo.numero} ({grupo.destino}) guardada.')
 
 
@@ -278,7 +294,8 @@ def consolidado(request, pk):
                 gr = srv.emitir_consolidada(c, request.user, d['agencia'], d['llegada_ubigeo'], d['llegada_direccion'],
                                             d['transportista'], d['fecha'])
                 messages.success(request, f'Guía consolidada {gr.numero_completo} emitida con {c.guias.count()} '
-                                          f'guía(s) relacionadas. Las guías están En trayecto.')
+                                          f'guía(s) relacionadas. Queda por entregar en la agencia: el operador de '
+                                          f'recojo la entrega y carga la guía de envío desde el celular.')
             elif accion == 'transportista':
                 if not transporte.is_valid():
                     raise srv.ErrorOperador('Revise los datos del transportista.')

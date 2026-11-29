@@ -10,7 +10,7 @@ from core.models import Tercero
 from . import rutas as rr
 from . import servicios as srv
 from .models import ClienteLogistico, ConfigOperador, OperadorRecojo, RutaRecojo, SolicitudRecojo
-from .tests import RUC_CLIENTE, Base, xml_guia
+from .tests import RUC_CLIENTE, Base, contrato, xml_guia
 
 
 class BaseRutas(Base):
@@ -28,8 +28,8 @@ class BaseRutas(Base):
     def otra(self, ruc, nombre, ubigeo):
         t = Tercero.objects.create(tipo='CLIENTE', tipo_doc='6', numero_doc=ruc, nombre=nombre,
                                    direccion=f'Av. {nombre}', ubigeo=ubigeo)
-        ClienteLogistico.objects.create(tercero=t, almacen_direccion=f'Almacén {nombre}', almacen_ubigeo=ubigeo,
-                                        servicio_logistico=True)
+        ClienteLogistico.objects.create(tercero=t, almacen_direccion=f'Almacén {nombre}', almacen_ubigeo=ubigeo)
+        contrato(t)
         return srv.crear_solicitud(t, 'MANUAL', mensaje='Bultos: 2')
 
     def zonas(self):

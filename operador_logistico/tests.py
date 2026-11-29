@@ -75,6 +75,18 @@ def correo(desde, asunto='Recojo', cuerpo='Hola, tenemos carga.', adjuntos=()):
     return m
 
 
+def contrato(tercero):
+    """v1.117.25: el cliente cuenta como «con contrato» solo con un contrato vigente en CRM › Contratos."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from ventas.models import ContratoServicio
+    hoy = timezone.localdate()
+    return ContratoServicio.objects.create(tercero=tercero, descripcion='Servicio logístico',
+                                           inicio=hoy - timedelta(days=30), fin=hoy + timedelta(days=335))
+
+
 class Base(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -86,7 +98,8 @@ class Base(TestCase):
                                              nombre='Cliente Logístico SAC', direccion='Av. Argentina 123, Lima',
                                              ubigeo='150101', dias_credito=30)
         cls.perfil = ClienteLogistico.objects.create(tercero=cls.cliente, almacen_direccion='Almacén Callao, Av. Gambetta 5',
-                                                     almacen_ubigeo='070101', contacto='Rosa', servicio_logistico=True)
+                                                     almacen_ubigeo='070101', contacto='Rosa')
+        contrato(cls.cliente)
         RemitenteAutorizado.objects.create(cliente=cls.perfil, tipo='CORREO', valor='Despachos@Cliente.pe')
         RemitenteAutorizado.objects.create(cliente=cls.perfil, tipo='CELULAR', valor='987 654 321')
 
@@ -183,16 +196,17 @@ class CanalesTest(Base):
 
     def test_sin_contrato_va_al_proceso_regular_aunque_tenga_credito(self):
         # v1.117.14: el crédito solo ya no basta; sin contrato el correo es una oportunidad del CRM
-        ClienteLogistico.objects.filter(pk=self.perfil.pk).update(servicio_logistico=False)
+        from ventas.models import ContratoServicio
+        ContratoServicio.objects.filter(tercero=self.cliente).update(estado='TERMINADO')
         self.assertTrue(Tercero.objects.get(pk=self.cliente.pk).dias_credito)
         self.assertIsInstance(procesar_correo(correo('despachos@cliente.pe')), Oportunidad)
         self.assertFalse(SolicitudRecojo.objects.exists())
-        ClienteLogistico.objects.filter(pk=self.perfil.pk).update(servicio_logistico=True)
+        ContratoServicio.objects.filter(tercero=self.cliente).update(estado='VIGENTE')
         self.assertIsInstance(procesar_correo(correo('despachos@cliente.pe')), SolicitudRecojo)
 
     def test_contrato_vigente_del_crm_cuenta_y_el_vencido_no(self):
         from ventas.models import ContratoServicio
-        ClienteLogistico.objects.filter(pk=self.perfil.pk).update(servicio_logistico=False)
+        ContratoServicio.objects.filter(tercero=self.cliente).delete()  # v1.117.25: solo cuenta CRM › Contratos
         hoy = timezone.localdate()
         c = ContratoServicio.objects.create(tercero=self.cliente, descripcion='Servicio logístico 2026',
                                             inicio=hoy - timedelta(days=200), fin=hoy - timedelta(days=1))
@@ -294,13 +308,16 @@ class FlujoTest(Base):
         # tablero: dos grupos por destino, de cualquier cliente
         grupos, sin_destino = srv.tablero()
         destinos = {g.destino: len(gs) for g, gs in grupos}
-        self.assertEqual(destinos, {'AREQUIPA': 2, 'TRUJILLO (LA LIBERTAD)': 1})
+        self.assertEqual(destinos, {'AREQUIPA': 2, 'LA LIBERTAD': 1})  # v1.117.25: por departamento
         aqp = Consolidado.objects.get(departamento='AREQUIPA')
         tru = Consolidado.objects.get(departamento='LA LIBERTAD')
         g3 = GuiaCliente.objects.get(numero='3')
-        srv.mover_guia(g3, aqp, self.admin)  # logística decide moverla
-        self.assertEqual(GuiaCliente.objects.get(numero='3').consolidado, aqp)
+        with self.assertRaises(srv.ErrorOperador):  # v1.117.25: un grupo lleva un solo departamento
+            srv.mover_guia(g3, aqp, self.admin)
+        otro = srv.mover_guia(g3, None, self.admin)  # a un grupo nuevo de su mismo departamento
+        self.assertEqual(otro.departamento, 'LA LIBERTAD')
         srv.mover_guia(GuiaCliente.objects.get(numero='3'), tru, self.admin)
+        self.assertEqual(Consolidado.objects.get(pk=otro.pk).estado, 'ANULADO')
         # consolidada con sus guías como relacionadas
         with self.assertRaises(srv.ErrorOperador):
             srv.emitir_consolidada(aqp, self.admin, llegada_ubigeo='040101', llegada_direccion='Agencia AQP')
@@ -312,7 +329,23 @@ class FlujoTest(Base):
         self.assertEqual(sorted(gr.relacionados.values_list('numero', flat=True)), ['EG01-1', 'EG01-2'])
         self.assertTrue(all(r.emisor_ruc == RUC_CLIENTE and r.tipo == '09' for r in gr.relacionados.all()))
         self.assertEqual((gr.peso_bruto, gr.numero_bultos), (D('25.00'), 4))
+        # v1.117.25: queda por entregar en la agencia; el operador de recojo la entrega y carga la guía de envío
+        aqp.refresh_from_db()
+        self.assertEqual(aqp.estado, 'EMITIDO')
+        self.assertEqual(GuiaCliente.objects.filter(consolidado=aqp, estado__codigo='CONFIRMADO').count(), 2)
+        self.assertEqual([x['id'] for x in srv.pendientes(operador, 'EMBARQUE')], [aqp.pk])
+        self.assertIn('foto', srv.verificar(operador, 'EMBARQUE', aqp.qr_texto))
+        with self.assertRaises(srv.ErrorOperador):
+            srv.registrar(operador, 'EMBARQUE', aqp.qr_texto)  # sin foto de la guía de envío
+        texto = srv.registrar(operador, 'EMBARQUE', aqp.qr_texto, foto=foto(), numero='v001-555')
+        self.assertIn('En trayecto', texto)
+        aqp.refresh_from_db()
+        self.assertEqual((aqp.estado, aqp.doc_transportista_numero, aqp.embarcado_por), ('EN_TRAYECTO', 'V001-555',
+                                                                                        operador))
         self.assertEqual(GuiaCliente.objects.filter(consolidado=aqp, estado__codigo='EN_TRAYECTO').count(), 2)
+        with self.assertRaises(srv.ErrorOperador) as e:
+            srv.registrar(operador, 'EMBARQUE', aqp.qr_texto, foto=foto())
+        self.assertTrue(e.exception.repetida)
         # la GRE directa a SUNAT lleva las relacionadas (no se envía nada)
         from core.sunat_gre import documentos_relacionados
         self.assertTrue({'EG01-1', 'EG01-2'} <= {d[1] for d in documentos_relacionados(gr)})
@@ -399,6 +432,12 @@ class PantallasTest(Base):
                               'fecha': timezone.localdate().isoformat()})
         self.assertEqual(r.status_code, 302)
         grupo.refresh_from_db()
+        self.assertEqual(grupo.estado, 'EMITIDO')
+        # logística puede registrar la guía de envío por el operador: pasa a En trayecto
+        r = self.client.post(reverse('operador_logistico:consolidado', args=[grupo.pk]),
+                             {'accion': 'transportista', 'tipo': 'RECIBO', 'numero': 'R-100'})
+        self.assertEqual(r.status_code, 302)
+        grupo.refresh_from_db()
         self.assertEqual(grupo.estado, 'EN_TRAYECTO')
         r = self.client.get(reverse('operador_logistico:hoja_despacho', args=[grupo.pk]))
         self.assertContains(r, grupo.qr_texto)
@@ -406,7 +445,7 @@ class PantallasTest(Base):
     def test_cliente_guarda_autorizados(self):
         self.client.force_login(self.admin)
         r = self.client.post(reverse('operador_logistico:cliente', args=[self.cliente.pk]), {
-            'servicio_logistico': 'on', 'correos': 'despachos@cliente.pe\nlogistica@cliente.pe',
+            'correos': 'despachos@cliente.pe\nlogistica@cliente.pe',
             'celulares': '+51 912 345 678', 'almacen_direccion': 'Callao', 'almacen_ubigeo': '070101',
             'almacen_referencia': '', 'contacto': 'Rosa'})
         self.assertEqual(r.status_code, 302)

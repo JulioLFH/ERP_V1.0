@@ -19,7 +19,7 @@
         {% for e in emitir.non_field_errors %}<div class="col-12 alert alert-danger py-1">{{ e }}</div>{% endfor %}
         {% for field in emitir %}<div class="col-md-6">{% include 'core/_campo.html' %}</div>{% endfor %}
         <div class="col-12"><button class="btn btn-sm btn-primary"><i class="bi bi-send"></i> Emitir guía consolidada</button>
-        <div class="form-text">Una guía remitente de la empresa con las {{ guias|length }} guía(s) del grupo como relacionadas. Las guías pasan a En trayecto. Se envía a SUNAT si la empresa tiene el envío automático.</div></div>
+        <div class="form-text">Una guía remitente de la empresa con las {{ guias|length }} guía(s) del grupo como relacionadas. Queda por entregar en la agencia: las guías pasan a En trayecto cuando el operador de recojo la entrega y carga la guía de envío (o al guardar aquí el documento del transportista). Se envía a SUNAT si la empresa tiene el envío automático.</div></div>
       </form>
     {% endif %}
   </div></div></div>
@@ -33,6 +33,7 @@
       {% for field in transporte %}{% if field.is_hidden %}{{ field }}{% else %}<div class="col-md-6">{% include 'core/_campo.html' %}</div>{% endif %}{% endfor %}
       <div class="col-12"><button class="btn btn-sm btn-outline-primary">Guardar documento del transportista</button></div>
     </form>{% endif %}
+    {% if c.embarcado_en %}<div class="alert alert-info py-2 mt-2 mb-0">Entregado en la agencia el {{ c.embarcado_en|date:'d/m/Y H:i' }}{% if c.embarcado_por %} por {{ c.embarcado_por.get_full_name|default:c.embarcado_por.username }}{% endif %}.</div>{% elif c.estado == 'EMITIDO' %}<div class="alert alert-warning py-2 mt-2 mb-0">Por entregar en la agencia{% if c.fecha_envio %} el {{ c.fecha_envio|date:'d/m/Y' }}{% endif %}: el operador de recojo la entrega y carga la guía de envío desde el celular.</div>{% endif %}
     {% if c.recibido_en %}<div class="alert alert-success py-2 mt-2 mb-0">Recibido en destino el {{ c.recibido_en|date:'d/m/Y H:i' }}{% if c.recibido_por %} por {{ c.recibido_por.get_full_name|default:c.recibido_por.username }}{% endif %}.</div>{% endif %}
   </div></div></div>
 </div>

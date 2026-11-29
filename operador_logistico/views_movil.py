@@ -101,7 +101,7 @@ def registrar(request):
     try:
         mensaje = srv.registrar(request.user, P.get('paso', ''), P.get('qr', ''), _ident(request),
                                 request.FILES.get('foto'), P.get('dni', ''), P.get('firma', ''), P.get('latitud'),
-                                P.get('longitud'), _cuando(P.get('cuando')), P.get('destino', ''))
+                                P.get('longitud'), _cuando(P.get('cuando')), P.get('destino', ''), P.get('numero', ''))
     except srv.ErrorOperador as exc:
         # un envío repetido (se reintentó sin señal) ya quedó registrado: para el celular está bien
         return _json({'ok': exc.repetida, 'repetida': exc.repetida, 'mensaje': str(exc), 'id_local': P.get('id_local'),

@@ -88,7 +88,7 @@
 </div>
 
 <h2 class="h5 mt-4" id="ruta-destino">Ruta de destino</h2>
-<p class="small text-muted mb-2">Lo que se recoge se agrupa por destino (de cualquier cliente) en cuanto llega su guía. Para cada destino: quién lo lleva, en qué agencia lo dejan los operadores de recojo, a qué agencia llega y qué operador lo recoge allá. Se repite lo del último despacho a ese destino; ajústelo aquí. Luego se confirma y se emite la guía consolidada en el <a href="{% url 'operador_logistico:planificacion' %}">tablero por destino</a>; el seguimiento sigue hasta que el operador de destino lo recoge en la agencia.</p>
+<p class="small text-muted mb-2">Lo que se recoge se agrupa por departamento de destino (de cualquier cliente) en cuanto llega su guía. Para cada departamento: fecha de envío, quién lo lleva, en qué agencia lo dejan los operadores de recojo, a qué agencia llega y qué operador lo recoge allá. Se repite lo del último despacho a ese destino; ajústelo aquí. Luego se confirma y se emite la guía consolidada en el <a href="{% url 'operador_logistico:planificacion' %}">tablero por destino</a>; el seguimiento sigue hasta que el operador de destino lo recoge en la agencia.</p>
 <div class="row g-3">{% for grupo, guias in grupos %}
   <div class="col-xl-4 col-lg-6" id="plan-{{ grupo.pk }}"><div class="card h-100{% if grupo.planificado %} border-success{% else %} border-warning{% endif %}">
     <div class="card-header d-flex justify-content-between align-items-center small"><span><b>{{ grupo.destino }}</b> · <a href="{% url 'operador_logistico:consolidado' grupo.pk %}">{{ grupo.numero }}</a></span><span>{{ guias|length }} guía(s)</span></div>

@@ -56,8 +56,8 @@ class PuenteCeibaGOTest(Base):
         self.assertEqual(self.post('solicitud/', {'documento': RUC_CLIENTE, 'bultos': 'muchos'}).status_code, 422)
         self.assertEqual(self.post('solicitud/', {'documento': RUC_CLIENTE, 'fecha': '27/11'}).status_code, 422)
         # v1.117.14: con crédito pero sin contrato no pide recojos (proceso regular)
-        from .models import ClienteLogistico
-        ClienteLogistico.objects.filter(tercero=self.cliente).update(servicio_logistico=False)
+        from ventas.models import ContratoServicio
+        ContratoServicio.objects.filter(tercero=self.cliente).update(estado='TERMINADO')
         r = self.post('solicitud/', {'documento': RUC_CLIENTE})
         self.assertEqual((r.status_code, r.json()['codigo']), (422, 'no_habilitado'))
         self.assertFalse(SolicitudRecojo.objects.exists())

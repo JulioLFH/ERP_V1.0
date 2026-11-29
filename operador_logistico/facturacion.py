@@ -36,11 +36,13 @@ def ultimo_corte(dia_corte, fecha):
 
 
 def pendientes(hasta):
-    """Cotizaciones aprobadas con fecha hasta `hasta`, de clientes del servicio logístico, aún sin facturar."""
-    from ventas.models import Cotizacion
+    """Cotizaciones aprobadas con fecha hasta `hasta`, de clientes del servicio logístico con contrato en CRM ›
+    Contratos (v1.117.25: aunque ya haya vencido, lo pedido durante el contrato se factura), aún sin facturar."""
+    from ventas.models import ContratoServicio, Cotizacion
 
     from .models import ClienteLogistico
-    clientes = ClienteLogistico.objects.filter(servicio_logistico=True).values('tercero_id')
+    clientes = ClienteLogistico.objects.filter(
+        tercero_id__in=ContratoServicio.objects.values('tercero_id')).values('tercero_id')
     return Cotizacion.objects.filter(estado='APROBADO', tipo__in=('COT', 'PED'), fecha__lte=hasta, total__gt=0,
                                      tercero_id__in=clientes, ventas__isnull=True,
                                      facturas_acumuladas__isnull=True) \
@@ -51,7 +53,7 @@ def resumen(hasta):
     """[{cliente, perfil, moneda, cotizaciones, total, corte, sugerido}] por cliente y moneda. `corte` es el último
     corte del cliente hasta `hasta`; `sugerido` = tiene día de corte y algo aprobado hasta ese corte."""
     from .models import ClienteLogistico
-    perfiles = {p.tercero_id: p for p in ClienteLogistico.objects.filter(servicio_logistico=True)}
+    perfiles = {p.tercero_id: p for p in ClienteLogistico.objects.all()}
     filas = OrderedDict()
     for cot in pendientes(hasta):
         perfil = perfiles.get(cot.tercero_id)

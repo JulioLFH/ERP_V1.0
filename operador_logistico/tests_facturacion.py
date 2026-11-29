@@ -100,7 +100,7 @@ class FacturacionAcumuladaTest(Base):
         self.assertEqual(FacturaAcumulada.objects.count(), 1)
         self.assertContains(self.client.get(url), 'Últimas facturas de lo acumulado')
         r = self.client.post(reverse('operador_logistico:cliente', args=[self.cliente.pk]), {
-            'servicio_logistico': 'on', 'correos': 'despachos@cliente.pe', 'celulares': '', 'almacen_direccion': 'X',
+            'correos': 'despachos@cliente.pe', 'celulares': '', 'almacen_direccion': 'X',
             'almacen_ubigeo': '070101', 'almacen_referencia': '', 'contacto': 'Rosa', 'dia_corte': '31'})
         self.assertEqual(r.status_code, 302)
         self.assertEqual(ClienteLogistico.objects.get(pk=self.perfil.pk).dia_corte, 31)

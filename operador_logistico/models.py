@@ -139,11 +139,6 @@ class EstadoLogistico(models.Model):
 class ClienteLogistico(models.Model):
     """Lo que el servicio logístico necesita de la ficha del cliente."""
     tercero = models.OneToOneField('core.Tercero', on_delete=models.CASCADE, related_name='servicio_logistico')
-    servicio_logistico = models.BooleanField(
-        'Cliente con contrato de servicio logístico', default=False,
-        help_text='Con contrato, el correo o WhatsApp de un remitente autorizado pasa solo a solicitud de recojo con '
-                  'sus guías (pedidos). Sin contrato, el mensaje sigue el proceso regular del CRM (oportunidad y '
-                  'cotización). También cuenta un contrato vigente del cliente en CRM › Contratos.')
     almacen_direccion = models.CharField('Almacén de origen (dirección de recojo)', max_length=250, blank=True)
     almacen_ubigeo = models.CharField('Ubigeo del almacén', max_length=6, blank=True)
     almacen_referencia = models.CharField('Referencia', max_length=150, blank=True)
@@ -182,11 +177,13 @@ class ClienteLogistico(models.Model):
 
     @property
     def con_contrato(self):
-        return self.servicio_logistico or self.contrato_crm is not None
+        """v1.117.25: solo cuenta un contrato vigente en CRM › Contratos (ya no la casilla de la ficha logística), así
+        el CRM y el operador logístico dicen lo mismo."""
+        return self.contrato_crm is not None
 
     @property
     def habilitado(self):
-        """v1.117.14: solo el cliente con contrato (la casilla o un contrato vigente del CRM) pide recojos solo. El
+        """v1.117.14: solo el cliente con contrato (contrato vigente en CRM › Contratos) pide recojos solo. El
         crédito ya no basta: sin contrato, el mensaje sigue el proceso regular (oportunidad en el CRM)."""
         return self.tercero.activo and self.con_contrato
 
@@ -329,9 +326,10 @@ class OperadorRecojo(models.Model):
 
 
 class Consolidado(models.Model):
-    """Grupo de guías recogidas con el mismo destino (departamento y provincia): viaja con una guía remitente de la
-    empresa que lleva todas las guías del grupo como documentos relacionados."""
-    ESTADOS = [('ARMANDO', 'Agrupando'), ('CONFIRMADO', 'Confirmado por logística'), ('EN_TRAYECTO', 'En trayecto'),
+    """Grupo de guías con el mismo departamento de destino (v1.117.25; antes, departamento y provincia): viaja con
+    una guía remitente de la empresa que lleva todas las guías del grupo como documentos relacionados."""
+    ESTADOS = [('ARMANDO', 'Agrupando'), ('CONFIRMADO', 'Confirmado por logística'),
+               ('EMITIDO', 'Por entregar en la agencia'), ('EN_TRAYECTO', 'En trayecto'),
                ('EN_DESTINO', 'Recibido en destino'), ('CERRADO', 'Cerrado'), ('ANULADO', 'Anulado')]
     DOCS_TRANSPORTISTA = [('31', 'Guía de remisión transportista'), ('RECIBO', 'Recibo / ticket de la agencia')]
     numero = models.CharField('N°', max_length=20, editable=False)
@@ -374,6 +372,13 @@ class Consolidado(models.Model):
     embarque_ubigeo = models.CharField('Ubigeo de la agencia de embarque', max_length=6, blank=True)
     embarque_direccion = models.CharField('Agencia de embarque (donde se deja la carga)', max_length=250, blank=True,
                                           help_text='Ahí termina la ruta de recojo: no hay almacén de Go')
+    # v1.117.25: fecha de envío del departamento y entrega en la agencia (el operador de recojo, desde el celular,
+    # con la foto de la guía de envío)
+    fecha_envio = models.DateField('Fecha de envío', null=True, blank=True,
+                                   help_text='Día en que los operadores de recojo dejan la carga en la agencia')
+    embarcado_en = models.DateTimeField('Entregado en la agencia', null=True, blank=True)
+    embarcado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                      related_name='+', verbose_name='Entregó en la agencia')
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:

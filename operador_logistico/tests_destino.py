@@ -25,6 +25,7 @@ class DestinoSinAlmacenTest(Base):
     def despachar(self, grupo):
         srv.confirmar_grupo(grupo, self.admin)
         srv.emitir_consolidada(grupo, self.admin, llegada_ubigeo='040101', llegada_direccion='Agencia AQP')
+        srv.registrar_embarque(self.op, grupo.qr_texto, foto=foto(), numero='0012-345')  # v1.117.25
         grupo.refresh_from_db()
         return grupo
 
@@ -163,3 +164,50 @@ class DestinoSinAlmacenTest(Base):
         g = GuiaCliente.objects.get()
         self.assertContains(self.client.get(reverse('operador_logistico:solicitud', args=[g.solicitud_id])),
                             'Recibe en destino')
+
+
+class DestinoPorDepartamentoTest(Base):
+    """v1.117.25: la ruta de destino es por departamento, con fecha de envío."""
+
+    def test_agrupa_por_departamento_y_planifica_fecha(self):
+        from datetime import date
+        self.solicitud_con_guias({'numero': 1, 'ubigeo': '040101'}, {'numero': 2, 'ubigeo': '040501', 'dest_doc': '20100070971'},
+                                 {'numero': 3, 'ubigeo': '230101', 'direccion': 'Av. Bolognesi 1, Tacna'})
+        aqp = Consolidado.objects.get(departamento='AREQUIPA')  # Arequipa y Caylloma: un solo grupo
+        self.assertEqual(aqp.guias.count(), 2)
+        self.assertEqual(aqp.destino, 'AREQUIPA')
+        tacna = Consolidado.objects.get(departamento='TACNA')
+        srv.planificar_destino(aqp, self.admin, llegada_ubigeo='040101', llegada_direccion='Agencia AQP',
+                               fecha_envio=date(2026, 12, 2))
+        aqp.refresh_from_db()
+        self.assertEqual(aqp.fecha_envio, date(2026, 12, 2))
+        grupos, _ = srv.tablero()
+        self.assertEqual([g for g, _ in grupos], [aqp, tacna])  # primero el que tiene fecha de envío
+        with self.assertRaises(srv.ErrorOperador):
+            srv.mover_guia(GuiaCliente.objects.get(numero='3'), aqp, self.admin)
+        self.client.force_login(self.admin)
+        r = self.client.post(reverse('operador_logistico:planificacion'), {
+            'accion': 'plan_destino', 'grupo': tacna.pk, 'transportista': '', 'embarque_direccion': 'Agencia Lima',
+            'embarque_ubigeo': '150101', 'llegada_direccion': 'Agencia Tacna', 'llegada_ubigeo': '230101',
+            'operador': '', 'fecha_envio': '2026-12-03'})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(Consolidado.objects.get(pk=tacna.pk).fecha_envio, date(2026, 12, 3))
+        self.assertContains(self.client.get(reverse('operador_logistico:planificacion')), 'Envío el')
+
+    def test_guia_sin_xml_se_completa_a_mano(self):
+        from .tests import RUC_CLIENTE as RUC
+        sol = srv.crear_solicitud(self.cliente, 'MANUAL')
+        g = srv.registrar_recojo(self.admin, f'{RUC}|09|T001|532')
+        self.assertIsNone(g.consolidado)
+        self.client.force_login(self.admin)
+        url = reverse('operador_logistico:guia', args=[g.pk])
+        self.assertContains(self.client.get(url), 'Completar a mano')
+        r = self.client.post(url, {'accion': 'datos', 'destinatario_doc': '20100070971', 'destinatario_nombre': 'Ferretería',
+                                   'llegada_direccion': 'Av. Bolognesi 820, Tacna', 'llegada_ubigeo': '230101',
+                                   'bultos': '4', 'peso': '48'})
+        self.assertEqual(r.status_code, 302)
+        g.refresh_from_db()
+        self.assertTrue(g.datos_completos)
+        self.assertEqual((g.departamento, g.consolidado.departamento, g.solicitud), ('TACNA', 'TACNA', sol))
+        with self.assertRaises(srv.ErrorOperador):
+            srv.completar_manual(g, self.admin, llegada_ubigeo='23', llegada_direccion='x', bultos=1, peso=1)

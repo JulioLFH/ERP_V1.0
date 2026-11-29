@@ -64,7 +64,7 @@ class ClienteLogisticoForm(BootstrapMixin, forms.ModelForm):
 
     class Meta:
         model = ClienteLogistico
-        fields = ['servicio_logistico', 'almacen_direccion', 'almacen_ubigeo', 'almacen_referencia', 'contacto',
+        fields = ['almacen_direccion', 'almacen_ubigeo', 'almacen_referencia', 'contacto',
                   'almacen_latitud', 'almacen_longitud', 'dia_corte']
 
     def __init__(self, *args, **kwargs):

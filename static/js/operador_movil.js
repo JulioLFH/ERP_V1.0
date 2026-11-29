@@ -214,6 +214,8 @@
     var pide = ok && estado.info || {};
     $('pide-foto').classList.toggle('oculto', !pide.foto);
     $('pide-dni').classList.toggle('oculto', !pide.dni);
+    $('pide-numero').classList.toggle('oculto', !pide.numero);  // v1.117.25: guía de envío de la agencia
+    $('numero').value = '';
     $('confirmar').classList.toggle('oculto', !ok);
     $('tomar-foto').textContent = pide.foto || 'Tomar foto';
     estado.foto = null; $('vista-foto').style.display = 'none'; $('dni').value = ''; limpiarFirma();
@@ -268,7 +270,7 @@
   function sinSenal(qr, item) {
     var conocido = item || coincideLocal(qr, { id: null });
     var pasoFoto = D.pide_foto[estado.paso] || '';
-    estado.info = { foto: pasoFoto, dni: estado.paso === 'ENTREGA' };
+    estado.info = { foto: pasoFoto, dni: estado.paso === 'ENTREGA', numero: estado.paso === 'EMBARQUE' };
     if (conocido) { bien(); mostrar('ok', '✓', conocido.titulo, conocido.detalle + ' · sin señal: se enviará después'); }
     else { tono([660], 0.15); mostrar('amb', '?', 'Sin señal', 'Se guardará en el teléfono y se revisará al volver la conexión.'); }
     prepararResultado(true);
@@ -336,7 +338,8 @@
       id: estado.id || '', dni: dni, firma: info.dni && firmado ? firma.toDataURL('image/png') : '',
       latitud: estado.gps ? estado.gps.lat : '', longitud: estado.gps ? estado.gps.lng : '',
       cuando: new Date().toISOString(), foto: estado.foto || null, titulo: $('resultado').querySelector('.titulo').textContent,
-      destino: estado.paso === 'LLEGADA' ? estado.destino : ''
+      destino: estado.paso === 'LLEGADA' ? estado.destino : '',
+      numero: info.numero ? $('numero').value.trim() : ''
     };
     $('confirmar').disabled = true;
     enviar(registro).then(function (j) {
@@ -355,6 +358,7 @@
   });
   function despues(ok) {
     $('pide-foto').classList.add('oculto'); $('pide-dni').classList.add('oculto'); $('confirmar').classList.add('oculto');
+    $('pide-numero').classList.add('oculto');
     $('al-llegar').classList.add('oculto');
     $('otra-vez').textContent = ok ? 'Escanear la siguiente' : 'Volver a escanear';
     cargarLista(estado.paso);
@@ -362,7 +366,7 @@
 
   function formulario(r) {
     var f = new FormData();
-    ['id_local', 'paso', 'qr', 'id', 'dni', 'firma', 'latitud', 'longitud', 'cuando', 'destino'].forEach(function (k) { f.append(k, r[k] || ''); });
+    ['id_local', 'paso', 'qr', 'id', 'dni', 'firma', 'latitud', 'longitud', 'cuando', 'destino', 'numero'].forEach(function (k) { f.append(k, r[k] || ''); });
     if (r.foto) f.append('foto', r.foto, 'foto.jpg');
     return f;
   }
