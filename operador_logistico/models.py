@@ -32,6 +32,9 @@ class ConfigOperador(models.Model):
                                 verbose_name='Almacén de la empresa (punto de partida de la consolidada)')
     serie_consolidada = models.CharField('Serie de la guía consolidada', max_length=4, default='T001')
     serie_ultimo_tramo = models.CharField('Serie de la guía del último tramo', max_length=4, default='T001')
+    serie_transportista = models.CharField('Serie de la guía transportista del recojo', max_length=4, default='V001',
+                                           help_text='v1.117.31: la guía de remisión transportista (31) que emite la '
+                                                     'empresa por la mercadería que recoge del cliente')
     motivo_traslado = models.CharField('Motivo de traslado (catálogo 20)', max_length=2, default='13',
                                        help_text='Por confirmar con el contador: la empresa traslada mercadería de '
                                                  'terceros')
@@ -253,6 +256,13 @@ class SolicitudRecojo(models.Model):
     oportunidad = models.ForeignKey('ventas.Oportunidad', on_delete=models.SET_NULL, null=True, blank=True,
                                     related_name='solicitudes_recojo', editable=False,
                                     verbose_name='Oportunidad del CRM')
+    # v1.117.31: el pedido llega con un formato (RECOJO / ENTREGA / GUIAS): cada RECOJO es una solicitud
+    entregas = models.JSONField('Entregas del pedido', default=list, blank=True,
+                                help_text='[{direccion, ubigeo, guias: [serie-número]}] como las pidió el cliente')
+    pedido = models.CharField('Pedido', max_length=20, blank=True, editable=False,
+                              help_text='Las solicitudes que llegaron en el mismo mensaje comparten este número')
+    observaciones = models.TextField('Observaciones del pedido', blank=True,
+                                     help_text='Lo que no cumple el formato: con observaciones no sale a ruta')
     creado = models.DateTimeField(default=timezone.now)
 
     class Meta:
@@ -262,6 +272,10 @@ class SolicitudRecojo(models.Model):
 
     def __str__(self):
         return self.numero or f'Solicitud {self.pk}'
+
+    @property
+    def observada(self):
+        return bool(self.observaciones.strip())
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
@@ -419,7 +433,7 @@ class Consolidado(models.Model):
 class GuiaCliente(models.Model):
     """Guía remitente que emitió el cliente (su mercadería): se carga sin digitar, del XML que llega por correo o del
     QR en el recojo, y es la unidad que cambia de estado hasta la entrega."""
-    ORIGENES = [('XML', 'XML del correo'), ('QR', 'Escaneo del QR'), ('LISTA', 'Elegida de la lista (QR ilegible)'),
+    ORIGENES = [('XML', 'XML del correo'), ('PDF', 'PDF adjunto'), ('QR', 'Escaneo del QR'), ('LISTA', 'Elegida de la lista (QR ilegible)'),
                 ('MANUAL', 'Registro manual')]
     cliente = models.ForeignKey('core.Tercero', on_delete=models.PROTECT, related_name='guias_logisticas')
     solicitud = models.ForeignKey(SolicitudRecojo, on_delete=models.SET_NULL, null=True, blank=True,
@@ -447,6 +461,10 @@ class GuiaCliente(models.Model):
     items = models.JSONField('Ítems', default=list, blank=True)
     origen_datos = models.CharField('Cargada desde', max_length=6, choices=ORIGENES, default='QR')
     qr_texto = models.TextField('Texto del QR', blank=True)
+    entrega_direccion = models.CharField('Dirección de entrega (del pedido)', max_length=250, blank=True)
+    guia_transportista = models.ForeignKey('logistica.GuiaRemision', on_delete=models.SET_NULL, null=True,
+                                           blank=True, related_name='guias_cliente_recojo',
+                                           verbose_name='Guía transportista del recojo')
     datos_completos = models.BooleanField(default=True,
                                           help_text='No: el QR no trajo los datos (falta el XML o la lectura de SUNAT)')
     estado = models.ForeignKey(EstadoLogistico, on_delete=models.PROTECT, related_name='+')

@@ -49,6 +49,8 @@ label{display:block;font-size:22px;font-weight:700;margin:8px 0}
 .ruta{margin-bottom:22px;border-bottom:3px solid var(--b);padding-bottom:8px}
 a.grande{text-decoration:none}
 .item.hecha{opacity:.55;cursor:default}
+.destino{font-size:24px;font-weight:800;background:#e8ecff;border:3px solid var(--c);border-radius:12px;padding:10px 14px;margin:0 0 16px}
+#confirmar:not(.oculto)~.cambiar-destino{display:none!important}
 </style>
 </head><body>
 <header><b id="cabecera">Operador logístico</b><span id="red">En línea</span></header>
@@ -79,15 +81,25 @@ a.grande{text-decoration:none}
     <button class="enlace" data-ir="p-inicio" type="button">‹ Mis solicitudes de recojo</button>
   </section>
 
+  <!-- 1c. v1.117.31: la solicitud tiene guías a varios destinos: se recoge destino por destino -->
+  <section class="pantalla" id="p-destinos">
+    <h1>¿Qué destino va a escanear?</h1>
+    <p class="nota" id="destinos-sol"></p>
+    <div id="destinos"></div>
+    <button class="enlace" data-ir="p-inicio" type="button">‹ Mis solicitudes de recojo</button>
+  </section>
+
   <!-- 2. Escanear -->
   <section class="pantalla" id="p-escanear">
     <h1 id="titulo-paso"></h1>
     <p class="nota oculto" id="sol-elegida"></p>
+    <p class="destino oculto" id="dest-elegido"></p>
     <button class="grande" id="escanear" type="button">Escanear</button>
     <video id="video" class="oculto" playsinline muted></video>
     <button class="grande sec oculto" id="detener" type="button">Cerrar la cámara</button>
     <input type="file" id="foto-qr" accept="image/*" capture="environment" class="oculto">
     <button class="enlace" id="ver-lista" type="button">¿No se lee el código? Elegir de la lista</button>
+    <button class="grande sec oculto cambiar-destino" type="button">Cambiar de destino</button>
     <button class="grande verde oculto terminar-recojo" type="button"></button>
     <p class="nota oculto terminar-nota">Toque «Finalizar» cuando ya escaneó todas las guías del cliente.</p>
     <button class="enlace" data-volver type="button">‹ Volver</button>
@@ -130,6 +142,7 @@ a.grande{text-decoration:none}
     <div id="al-llegar" class="oculto"></div>
     <button class="grande verde" id="confirmar" type="button">Confirmar</button>
     <button class="grande" id="otra-vez" type="button">Volver a escanear</button>
+    <button class="grande sec oculto cambiar-destino" type="button">Cambiar de destino</button>
     <button class="grande verde oculto terminar-recojo" type="button"></button>
     <p class="nota oculto terminar-nota">Toque «Finalizar» cuando ya escaneó todas las guías del cliente.</p>
     <button class="enlace oculto" id="a-solicitudes" type="button">‹ Mis solicitudes de recojo</button>

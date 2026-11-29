@@ -7,7 +7,8 @@ entonces pasa solo a solicitud con sus guías (pedidos). Remitente no registrado
 del CRM (oportunidad, cotización). El crédito solo ya no basta (v1.117.14). No se exige ningún texto; las líneas «Almacén:», «Bultos:», «Contacto:» y «Fecha:» se leen si vienen.
 
 Correo: los adjuntos .xml de guías remitente se cargan como guías de la solicitud, los .zip se descomprimen y los PDF
-se guardan como sustento. WhatsApp: un documento o una imagen solo se registra como aviso (descargar la media de Meta
+se guardan como sustento. v1.117.31: el mensaje sigue el formato del pedido (RECOJO / ENTREGA / GUIAS, o la plantilla
+Excel; ver pedido.py) y las guías llegan solo como adjuntos: del PDF se leen su QR y sus datos (entrada.py). WhatsApp: un documento o una imagen solo se registra como aviso (descargar la media de Meta
 es otra etapa); las guías llegan por el QR en el recojo.
 
 v1.117.18: la solicitud también queda en el CRM, como oportunidad «Ganada» del cliente vinculada a la solicitud (un
@@ -19,7 +20,7 @@ import zipfile
 
 from django.db import transaction
 
-from . import servicios, xml_guias
+from . import servicios
 
 log = logging.getLogger(__name__)
 MAX_ADJUNTO = 5 * 1024 * 1024
@@ -115,28 +116,13 @@ def correo_a_solicitud(mensaje):
     asunto = _cabecera(mensaje, 'Subject')
     cuerpo = _cuerpo(mensaje).strip()
     with transaction.atomic():
-        sol = servicios.crear_solicitud(cliente.tercero, 'CORREO', direccion.lower(), asunto,
-                                        f'{asunto}\n{cuerpo}'.strip())
-        avisos = []
-        for nombre, datos in _adjuntos(mensaje):
-            minus = nombre.lower()
-            if minus.endswith('.xml') and xml_guias.es_guia(datos):
-                try:
-                    guia, nueva = servicios.registrar_guia_xml(datos, cliente.tercero, sol)
-                    avisos.append(f'Guía {guia.numero_completo} cargada de {nombre}' + ('' if nueva else ' (ya estaba)'))
-                except xml_guias.ErrorXML as exc:
-                    avisos.append(f'{nombre}: {exc}')
-            elif minus.endswith(('.pdf', '.xml')) and 0 < len(datos) <= MAX_ADJUNTO:
-                from core.sustentos import guardar_archivo, vincular
-                tipo = 'application/pdf' if minus.endswith('.pdf') else 'application/xml'
-                vincular(sol, guardar_archivo(None, datos=datos, nombre=nombre, tipo=tipo), None,
-                         f'Adjunto del correo: {nombre}')
-                avisos.append(f'{nombre} guardado como sustento')
-        if avisos:
-            sol.avisos = '\n'.join(filter(None, [sol.avisos, *avisos]))[:5000]
-            sol.save(update_fields=['avisos'])
-        al_crm(sol, 'CORREO', f'{asunto}\n{cuerpo}'.strip(), email=direccion.lower())
-    return sol
+        # v1.117.31: con el formato del pedido, una solicitud por cada RECOJO; las guías, de los adjuntos
+        from .entrada import procesar_pedido
+        solicitudes = procesar_pedido(cliente.tercero, 'CORREO', direccion.lower(), asunto, cuerpo,
+                                      _adjuntos(mensaje))
+        for sol in solicitudes:
+            al_crm(sol, 'CORREO', f'{asunto}\n{cuerpo}'.strip(), email=direccion.lower())
+    return solicitudes[0]
 
 
 def al_crm(sol, origen, texto, email='', telefono=''):
@@ -205,10 +191,12 @@ def whatsapp_a_solicitud(mensaje):
     else:
         texto = ''
     with transaction.atomic():
-        sol = servicios.crear_solicitud(cliente.tercero, 'WHATSAPP', f'+{telefono.lstrip("+")}', '',
-                                        texto or (f'({aviso})' if aviso else '(mensaje sin texto)'))
-        if aviso:
-            sol.avisos = '\n'.join(filter(None, [sol.avisos, aviso]))[:5000]
-            sol.save(update_fields=['avisos'])
-        al_crm(sol, 'WHATSAPP', texto or aviso or '(mensaje sin texto)', telefono=f'+{telefono.lstrip("+")}')
-    return sol
+        from .entrada import procesar_pedido  # v1.117.31: el mismo formato del pedido que por correo
+        solicitudes = procesar_pedido(cliente.tercero, 'WHATSAPP', f'+{telefono.lstrip("+")}', '',
+                                      texto or (f'({aviso})' if aviso else '(mensaje sin texto)'))
+        for sol in solicitudes:
+            if aviso:
+                sol.avisos = '\n'.join(filter(None, [sol.avisos, aviso]))[:5000]
+                sol.save(update_fields=['avisos'])
+            al_crm(sol, 'WHATSAPP', texto or aviso or '(mensaje sin texto)', telefono=f'+{telefono.lstrip("+")}')
+    return solicitudes[0]

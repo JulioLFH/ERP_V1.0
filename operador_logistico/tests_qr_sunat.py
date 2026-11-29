@@ -132,7 +132,7 @@ class QRSunatTest(Base):
     def test_el_documento_de_sunat_queda_en_la_guia(self):
         from core.sustentos import de
         with patch.object(lector_qr, '_descargar', return_value=pdf_sunat_columnas('00000777')):
-            g = srv.registrar_recojo(self.admin, URL, solicitud=self.sol)
+            g = srv.registrar_recojo(self.admin, URL)  # sin solicitud elegida (con pedido no se consulta SUNAT)
         g.refresh_from_db()
         self.assertEqual((g.numero, g.datos_completos, g.departamento, len(g.items)), ('777', True, 'PIURA', 1))
         docs = list(de(g))
@@ -142,13 +142,14 @@ class QRSunatTest(Base):
 
     def test_sunat_lento_se_reintenta_al_volver_a_escanear(self):
         """v1.117.30: SUNAT tardó y la guía quedó «QR-…» sin datos; al escanearla otra vez se completa."""
+        type(self.sol).objects.filter(pk=self.sol.pk).update(operador=self.admin)  # sin datos: la del operador
         with patch.object(lector_qr, '_descargar', side_effect=TimeoutError('The read operation timed out')):
-            g = srv.registrar_recojo(self.admin, URL, solicitud=self.sol)
+            g = srv.registrar_recojo(self.admin, URL)  # sin solicitud elegida (con pedido no se consulta SUNAT)
         g.refresh_from_db()
         self.assertEqual((g.serie, g.datos_completos), ('QR', False))
         with patch.object(lector_qr, '_descargar', return_value=pdf_sunat_columnas('00000901')):
             with self.assertRaises(srv.ErrorOperador) as e:  # ya estaba recogida: solo se completan sus datos
-                srv.verificar(self.admin, 'RECOJO', URL, solicitud=self.sol)
+                srv.verificar(self.admin, 'RECOJO', URL)
         self.assertIn('EG07-901 ya fue recogida', str(e.exception))
         g.refresh_from_db()
         self.assertEqual((g.serie, g.numero, g.datos_completos, g.departamento, g.estado.codigo),
@@ -159,8 +160,9 @@ class QRSunatTest(Base):
 
     def test_boton_leer_otra_vez_de_sunat(self):
         from django.urls import reverse
+        type(self.sol).objects.filter(pk=self.sol.pk).update(operador=self.admin)  # sin datos: la del operador
         with patch.object(lector_qr, '_descargar', side_effect=TimeoutError('lento')):
-            g = srv.registrar_recojo(self.admin, URL, solicitud=self.sol)
+            g = srv.registrar_recojo(self.admin, URL)  # sin solicitud elegida (con pedido no se consulta SUNAT)
         self.client.force_login(self.admin)
         url = reverse('operador_logistico:guia', args=[g.pk])
         self.assertContains(self.client.get(url), 'Leer otra vez de SUNAT')

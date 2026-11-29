@@ -224,9 +224,9 @@ def _partir(items, cfg):
 
 
 def pendientes(fecha):
-    """Solicitudes por recoger ese día que aún no están en una ruta."""
+    """Solicitudes por recoger ese día que aún no están en una ruta (v1.117.31: sin las observadas)."""
     from django.db.models import Q
-    return SolicitudRecojo.objects.filter(estado='ASIGNADO', ruta__isnull=True) \
+    return SolicitudRecojo.objects.filter(estado='ASIGNADO', ruta__isnull=True, observaciones='') \
         .filter(Q(fecha_recojo__isnull=True) | Q(fecha_recojo__lte=fecha)).select_related('cliente').order_by('creado')
 
 
@@ -346,6 +346,9 @@ def agregar(sol, ruta):
     _editable(ruta)
     if sol.estado != 'ASIGNADO':
         raise ErrorRuta(f'La solicitud {sol.numero} ya no está por recoger.')
+    if sol.observada:  # v1.117.31: el pedido no cumple el formato: primero se revisa
+        raise ErrorRuta(f'La solicitud {sol.numero} está observada: revise sus observaciones y levántelas antes de '
+                        f'ponerla en una ruta.')
     anterior = sol.ruta
     sol.ruta = ruta
     sol.orden_ruta = (ruta.paradas.exclude(pk=sol.pk).aggregate(m=Max('orden_ruta'))['m'] or 0) + 1

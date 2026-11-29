@@ -58,7 +58,14 @@ def movil(request):
 def pendientes(request):
     paso = request.GET.get('paso', '')
     sol = _solicitud(request.GET)
-    return _json({'paso': paso, 'items': srv.pendientes(request.user, paso, sol), **_recojo(request.user, paso, sol)})
+    return _json({'paso': paso, 'items': srv.pendientes(request.user, paso, sol, _destino(request.GET)),
+                  **_recojo(request.user, paso, sol)})
+
+
+def _destino(datos):
+    """v1.117.31: el destino que el operador eligió en el recojo («DEPARTAMENTO|PROVINCIA»), o None."""
+    valor = datos.get('grupo_destino')
+    return None if valor is None else valor[:130]
 
 
 def _solicitud(datos):
@@ -89,7 +96,7 @@ def verificar(request):
     sol = _solicitud(request.POST)
     try:
         info = srv.verificar(request.user, request.POST.get('paso', ''), request.POST.get('qr', ''), _ident(request),
-                             sol)
+                             sol, _destino(request.POST))
     except srv.ErrorOperador as exc:
         return _json({'ok': False, 'repetida': exc.repetida, 'mensaje': str(exc),
                       **_recojo(request.user, request.POST.get('paso', ''), sol)})
@@ -119,7 +126,7 @@ def registrar(request):
         mensaje = srv.registrar(request.user, P.get('paso', ''), P.get('qr', ''), _ident(request),
                                 request.FILES.get('foto'), P.get('dni', ''), P.get('firma', ''), P.get('latitud'),
                                 P.get('longitud'), _cuando(P.get('cuando')), P.get('destino', ''), P.get('numero', ''),
-                                sol)
+                                sol, _destino(P))
     except srv.ErrorOperador as exc:
         # un envío repetido (se reintentó sin señal) ya quedó registrado: para el celular está bien
         return _json({'ok': exc.repetida, 'repetida': exc.repetida, 'mensaje': str(exc), 'id_local': P.get('id_local'),

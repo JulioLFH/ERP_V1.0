@@ -12,3 +12,4 @@ signxml>=4.0,<5
 lxml>=5.0
 cryptography>=42.0
 pypdf>=5.0,<7  # Lucho lee el texto de los manuales en PDF (LUC-01)
+zxing-cpp==2.3.0  # v1.117.31: lee el QR de SUNAT dentro del PDF de la guía adjunta (wheel para Python 3.10)

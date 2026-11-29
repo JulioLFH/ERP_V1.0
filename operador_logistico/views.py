@@ -48,14 +48,35 @@ def tablero(request):
 def solicitudes(request):
     qs = SolicitudRecojo.objects.select_related('cliente', 'operador').annotate(n_guias=Count('guias'))
     estado = request.GET.get('estado', 'ASIGNADO')
-    if estado in dict(SolicitudRecojo.ESTADOS):
+    if estado == 'OBSERVADA':  # v1.117.31: el pedido no cumplió el formato
+        qs = qs.filter(estado='ASIGNADO').exclude(observaciones='')
+    elif estado in dict(SolicitudRecojo.ESTADOS):
         qs = qs.filter(estado=estado)
     q = request.GET.get('q', '').strip()
     if q:
         qs = qs.filter(Q(numero__icontains=q) | Q(cliente__nombre__icontains=q) | Q(remitente__icontains=q))
     return render(request, 'operador_logistico/solicitudes.html', {
         'page_obj': Paginator(qs.order_by('-creado', '-id'), 50).get_page(request.GET.get('page')), 'estado': estado, 'q': q,
-        'estados': SolicitudRecojo.ESTADOS})
+        'estados': [('OBSERVADA', 'Observadas (no cumplen el formato)'), *SolicitudRecojo.ESTADOS],
+        'observadas': SolicitudRecojo.objects.filter(estado='ASIGNADO').exclude(observaciones='').count()})
+
+
+@login_required
+def formato_pedido(request):
+    """v1.117.31: el formato del pedido de recojo que deben seguir los clientes (texto o plantilla Excel)."""
+    from .pedido import TEXTO_FORMATO
+    return render(request, 'operador_logistico/formato_pedido.html', {'texto': TEXTO_FORMATO})
+
+
+@login_required
+def plantilla_pedido(request):
+    from django.http import HttpResponse
+
+    from .pedido import plantilla_excel
+    r = HttpResponse(plantilla_excel(),
+                     content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    r['Content-Disposition'] = 'attachment; filename="pedido_de_recojo.xlsx"'
+    return r
 
 
 @login_required
@@ -82,14 +103,32 @@ def solicitud(request, pk):
                 sol.operador = User.objects.filter(pk=request.POST.get('operador') or 0, is_active=True).first()
                 sol.save(update_fields=['operador'])
                 messages.success(request, 'Operador asignado.' if sol.operador else 'Operador quitado.')
-            elif accion == 'xml':
-                archivo = request.FILES.get('xml')
+            elif accion in ('xml', 'adjunto'):  # v1.117.31: el XML o el PDF de la guía
+                archivo = request.FILES.get('xml') or request.FILES.get('archivo')
                 if archivo is None:
-                    raise srv.ErrorOperador('Adjunte el XML de la guía.')
+                    raise srv.ErrorOperador('Adjunte el XML o el PDF de la guía.')
                 if archivo.size > 5 * 1024 * 1024:
-                    raise srv.ErrorOperador('El XML supera los 5 MB.')
-                guia, nueva = srv.registrar_guia_xml(archivo.read(), sol.cliente, sol, request.user)
-                messages.success(request, f'Guía {guia.numero_completo} {"cargada" if nueva else "ya estaba"}.')
+                    raise srv.ErrorOperador('El archivo supera los 5 MB.')
+                from .entrada import cargar_adjunto
+                guia = cargar_adjunto(sol, archivo.name, archivo.read(), request.user)
+                messages.success(request, f'Guía {guia.numero_completo} cargada'
+                                          + ('' if guia.qr_texto else ' (sin QR: en el recojo se elige de la lista)')
+                                          + ('' if guia.datos_completos else ' · faltan sus datos') + '.')
+            elif accion == 'levantar':  # v1.117.31: logística revisó el pedido observado
+                if not puede(request.user, 'operador_logistico.planificar'):
+                    raise PermissionDenied
+                from .entrada import levantar_observacion
+                levantar_observacion(sol, request.user, request.POST.get('detalle', '').strip()[:200])
+                messages.success(request, f'Solicitud {sol.numero} sin observaciones: ya puede ir a una ruta.')
+            elif accion == 'transportista':  # v1.117.31: guía transportista (31) del recojo
+                if not puede(request.user, 'operador_logistico.planificar'):
+                    raise PermissionDenied
+                from logistica.models import Conductor, Vehiculo
+                vehiculo = Vehiculo.objects.filter(pk=request.POST.get('vehiculo') or 0, activo=True).first()
+                conductor = Conductor.objects.filter(pk=request.POST.get('conductor') or 0, activo=True).first()
+                emitidas = srv.emitir_transportista_recojo(sol, request.user, vehiculo, conductor)
+                messages.success(request, 'Guía(s) transportista emitida(s): ' +
+                                 ', '.join(f'{g.serie}-{g.numero}' for g in emitidas) + '.')
             elif accion == 'anular':
                 if sol.estado != 'ASIGNADO':
                     raise srv.ErrorOperador('Solo se anula una solicitud que aún no se atendió.')
@@ -107,8 +146,16 @@ def solicitud(request, pk):
             _error(request, exc)
         return redirect('operador_logistico:solicitud', pk)
     from django.contrib.auth.models import User
+
+    from logistica.models import Conductor, Vehiculo
+    por_emitir = srv.por_emitir_transportista(sol)
+    placa = (sol.ruta.placa if sol.ruta_id else '') or ''
     return render(request, 'operador_logistico/solicitud.html', {
-        'sol': sol, 'guias': sol.guias.select_related('estado', 'consolidado', 'operador_destino'),
+        'sol': sol, 'guias': sol.guias.select_related('estado', 'consolidado', 'operador_destino', 'guia_transportista'),
+        'por_emitir': por_emitir, 'vehiculos': Vehiculo.objects.filter(activo=True) if por_emitir else [],
+        'conductores': Conductor.objects.filter(activo=True) if por_emitir else [], 'placa': placa.upper(),
+        'transportistas': sorted({g.guia_transportista for g in sol.guias.select_related('guia_transportista')
+                                  if g.guia_transportista_id}, key=lambda x: x.pk),
         'bitacora': sol.bitacora.select_related('usuario'),
         'operadores': User.objects.filter(is_active=True).order_by('username'),
         'planificar': puede(request.user, 'operador_logistico.planificar'), **_recojo_en_curso(request.user, sol),

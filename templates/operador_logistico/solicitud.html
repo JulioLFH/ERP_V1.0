@@ -5,12 +5,15 @@
   <h1 class="page-title mb-0">Solicitud de recojo {{ sol.numero }} <span class="badge fs-6 text-bg-{% if sol.estado == 'ASIGNADO' %}warning{% elif sol.estado == 'ATENDIDO' %}success{% else %}secondary{% endif %}">{{ sol.get_estado_display }}</span></h1>
   <a href="{% url 'operador_logistico:solicitudes' %}" class="btn btn-sm btn-outline-secondary">‹ Solicitudes</a>
 </div>
+{% if sol.observada %}<div class="alert alert-danger small"><b><i class="bi bi-exclamation-triangle"></i> Observada:</b> el pedido no cumple el formato y no sale a ruta hasta revisarlo.
+  <ul class="mb-2 mt-1">{% for o in sol.observaciones.splitlines %}{% if o %}<li>{{ o }}</li>{% endif %}{% endfor %}</ul>
+  {% if planificar and sol.estado == 'ASIGNADO' %}<form method="post" class="d-flex flex-wrap gap-2">{% csrf_token %}<input type="hidden" name="accion" value="levantar"><input name="detalle" class="form-control form-control-sm" style="max-width:420px" placeholder="Qué se corrigió (queda en la bitácora)" aria-label="Qué se corrigió"><button class="btn btn-sm btn-danger">Levantar la observación</button></form>{% endif %}</div>{% endif %}
 <div class="row g-3">
   <div class="col-lg-7"><div class="card h-100"><div class="card-body small">
     <dl class="row mb-0">
       <dt class="col-sm-4">Cliente</dt><dd class="col-sm-8">{{ sol.cliente.nombre }} ({{ sol.cliente.numero_doc }}) · <a href="{% url 'operador_logistico:cliente' sol.cliente.pk %}">ficha logística</a></dd>
       <dt class="col-sm-4">Llegó por</dt><dd class="col-sm-8">{{ sol.get_canal_display }}{% if sol.remitente %} · {{ sol.remitente }}{% endif %} · {{ sol.creado|date:'d/m/Y H:i' }}</dd>
-      <dt class="col-sm-4">Almacén de origen</dt><dd class="col-sm-8">{{ sol.almacen|default:'—' }}</dd>
+      <dt class="col-sm-4">Dirección de recojo</dt><dd class="col-sm-8">{{ sol.almacen|default:'—' }}{% if sol.almacen_ubigeo %} <span class="text-muted">[{{ sol.almacen_ubigeo }}]</span>{% endif %}{% if sol.pedido and sol.pedido != sol.numero %} · <span class="text-muted">mismo pedido que {{ sol.pedido }}</span>{% endif %}</dd>
       <dt class="col-sm-4">Bultos indicados</dt><dd class="col-sm-8">{{ sol.bultos|default:'—' }}</dd>
       <dt class="col-sm-4">Contacto</dt><dd class="col-sm-8">{{ sol.contacto|default:'—' }}</dd>
       <dt class="col-sm-4">Fecha pedida</dt><dd class="col-sm-8">{{ sol.fecha_recojo|date:'d/m/Y'|default:'—' }}</dd>
@@ -32,18 +35,32 @@
       <label class="form-label mb-1">Operador de recojo</label>
       <div class="input-group input-group-sm"><select name="operador" class="form-select" aria-label="Operador de recojo"><option value="">— Cualquiera —</option>{% for u in operadores %}<option value="{{ u.pk }}"{% if u == sol.operador %} selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>{% endfor %}</select><button class="btn btn-outline-primary">Asignar</button></div>
     </form>
-    <form method="post" enctype="multipart/form-data" class="mb-3">{% csrf_token %}<input type="hidden" name="accion" value="xml">
-      <label class="form-label mb-1">Cargar el XML de una guía del cliente</label>
-      <div class="input-group input-group-sm"><input type="file" name="xml" accept=".xml" class="form-control" required aria-label="XML de la guía"><button class="btn btn-outline-primary">Cargar</button></div>
+    <form method="post" enctype="multipart/form-data" class="mb-3">{% csrf_token %}<input type="hidden" name="accion" value="adjunto">
+      <label class="form-label mb-1">Cargar una guía del cliente (PDF o XML)</label>
+      <div class="input-group input-group-sm"><input type="file" name="archivo" accept=".xml,.pdf" class="form-control" required aria-label="PDF o XML de la guía"><button class="btn btn-outline-primary">Cargar</button></div>
+      <div class="form-text">Del PDF se lee su QR (lo que escanea el operador); del XML, sus datos.</div>
     </form>
     <form method="post" class="d-flex gap-2">{% csrf_token %}<input type="hidden" name="accion" value="anular"><input name="motivo" class="form-control form-control-sm" placeholder="Motivo de la anulación" aria-label="Motivo de la anulación"><button class="btn btn-sm btn-outline-danger" data-confirmar="¿Anular la solicitud?">Anular</button></form>
     {% else %}<p class="text-muted mb-0">{% if sol.estado == 'ASIGNADO' %}El operador la atiende escaneando las guías en el almacén del cliente.{% else %}Solicitud cerrada.{% endif %}</p>{% endif %}
+    {% if transportistas %}<div class="mt-3"><b>Guía(s) transportista del recojo:</b> {% for t in transportistas %}<a href="{% url 'logistica:detalle' t.pk %}">{{ t.serie }}-{{ t.numero }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+    {% if planificar and por_emitir %}<form method="post" class="mt-3 border-top pt-3">{% csrf_token %}<input type="hidden" name="accion" value="transportista">
+      <b>Guía transportista del recojo</b> <span class="text-muted">({{ por_emitir|length }} guía(s) recogida(s) sin ella; una por punto de llegada)</span>
+      <div class="row g-1 mt-1">
+        <div class="col-6"><label class="form-label mb-0" for="t-veh">Vehículo</label><select id="t-veh" name="vehiculo" class="form-select form-select-sm" required><option value="">—</option>{% for v in vehiculos %}<option value="{{ v.pk }}"{% if v.placa == placa %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+        <div class="col-6"><label class="form-label mb-0" for="t-con">Conductor</label><select id="t-con" name="conductor" class="form-select form-select-sm" required><option value="">—</option>{% for c in conductores %}<option value="{{ c.pk }}">{{ c }}</option>{% endfor %}</select></div>
+      </div>
+      {% if not vehiculos or not conductores %}<div class="form-text text-danger">Registre el vehículo y el conductor en Logística.</div>{% endif %}
+      <button class="btn btn-sm btn-primary mt-2" data-confirmar="¿Emitir la(s) guía(s) transportista del recojo?">Emitir guía transportista</button>
+    </form>{% endif %}
   </div></div></div>
 </div>
+{% if sol.entregas %}<div class="card mt-3"><div class="card-header"><i class="bi bi-signpost-split"></i> Entregas del pedido</div>
+<div class="table-responsive"><table class="table table-sm mb-0 small"><thead><tr><th>Dirección de entrega</th><th>Ubigeo</th><th>Guías</th></tr></thead>
+<tbody>{% for e in sol.entregas %}<tr><td>{{ e.direccion|default:'—' }}</td><td>{{ e.ubigeo|default:'no reconocido' }}</td><td>{{ e.guias|join:', '|default:'—' }}</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
 <div class="card mt-3"><div class="card-header"><i class="bi bi-qr-code"></i> Guías del cliente ({{ guias|length }})</div>
 <div class="table-responsive"><table class="table table-sm mb-0 small">
-  <thead><tr><th>Guía</th><th>Destinatario</th><th>Destino</th><th>Recibe en destino</th><th class="num">Bultos</th><th class="num">Peso</th><th>Cargada desde</th><th>Estado</th></tr></thead>
-  <tbody>{% for g in guias %}<tr><td><a href="{% url 'operador_logistico:guia' g.pk %}">{{ g.numero_completo }}</a>{% if not g.datos_completos %} <span class="badge text-bg-warning">datos pendientes</span>{% endif %}</td><td>{{ g.destinatario_nombre }}</td><td>{{ g.destino }}</td><td>{% firstof g.operador_destino.get_full_name g.operador_destino.username '—' %}</td><td class="num">{{ g.bultos }}</td><td class="num">{{ g.peso|floatformat:2 }} {{ g.unidad_peso }}</td><td>{{ g.get_origen_datos_display }}</td><td>{% include 'operador_logistico/_estado.html' with e=g.estado %}</td></tr>{% empty %}<tr><td colspan="8" class="text-muted">Aún sin guías: llegan con el XML del correo o al escanear el QR en el recojo.</td></tr>{% endfor %}</tbody>
+  <thead><tr><th>Guía</th><th>Destinatario</th><th>Destino</th><th>Entrega (pedido)</th><th>Recibe en destino</th><th class="num">Bultos</th><th class="num">Peso</th><th>Cargada desde</th><th>QR</th><th>Estado</th></tr></thead>
+  <tbody>{% for g in guias %}<tr><td><a href="{% url 'operador_logistico:guia' g.pk %}">{{ g.numero_completo }}</a>{% if not g.datos_completos %} <span class="badge text-bg-warning">datos pendientes</span>{% endif %}{% if g.guia_transportista %}<br><span class="text-muted">GRE-T {{ g.guia_transportista.serie }}-{{ g.guia_transportista.numero }}</span>{% endif %}</td><td>{{ g.destinatario_nombre }}</td><td>{{ g.destino }}</td><td>{{ g.entrega_direccion|default:'—'|truncatechars:60 }}</td><td>{% firstof g.operador_destino.get_full_name g.operador_destino.username '—' %}</td><td class="num">{{ g.bultos }}</td><td class="num">{{ g.peso|floatformat:2 }} {{ g.unidad_peso }}</td><td>{{ g.get_origen_datos_display }}</td><td>{% if g.qr_texto %}<i class="bi bi-qr-code text-success" title="Su QR se leyó del PDF: el operador la escanea"></i>{% else %}<span class="text-muted" title="Sin QR: el operador la elige de la lista">—</span>{% endif %}</td><td>{% include 'operador_logistico/_estado.html' with e=g.estado %}</td></tr>{% empty %}<tr><td colspan="10" class="text-muted">Aún sin guías: llegan como adjuntos (PDF o XML) del pedido del cliente.</td></tr>{% endfor %}</tbody>
 </table></div></div>
 {% include 'core/_sustentos.html' with objeto=sol solo_lectura=True %}
 {% include 'operador_logistico/_bitacora.html' %}

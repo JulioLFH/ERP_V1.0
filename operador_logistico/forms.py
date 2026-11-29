@@ -142,7 +142,8 @@ class EstadoForm(BootstrapMixin, forms.ModelForm):
 class ConfigForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = ConfigOperador
-        fields = ['almacen', 'serie_consolidada', 'serie_ultimo_tramo', 'motivo_traslado', 'descripcion_motivo',
+        fields = ['almacen', 'serie_consolidada', 'serie_ultimo_tramo', 'serie_transportista', 'motivo_traslado',
+                  'descripcion_motivo',
                   'ultimo_tramo_por', 'base_direccion', 'base_latitud', 'base_longitud', 'capacidad_kg',
                   'capacidad_bultos', 'max_paradas']
 

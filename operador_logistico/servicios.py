@@ -427,8 +427,9 @@ def _tercero_por_ruc(ruc):
 
 
 # ---------------------------------------------------------------- pasos del operador (celular)
-def _guia_de_qr(qr, guia_id, permitir_nueva=False, usuario=None):
-    """(guía, lectura, origen) a partir del QR o de la guía elegida de la lista."""
+def _guia_de_qr(qr, guia_id, permitir_nueva=False, usuario=None, sunat=True):
+    """(guía, lectura, origen) a partir del QR o de la guía elegida de la lista. v1.117.31: sunat=False en el recojo
+    de una solicitud elegida: sus guías ya llegaron adjuntas con su QR, no se consulta SUNAT."""
     if guia_id:
         guia = GuiaCliente.objects.filter(pk=guia_id).select_related('estado').first()
         if guia is None:
@@ -442,7 +443,9 @@ def _guia_de_qr(qr, guia_id, permitir_nueva=False, usuario=None):
     if lectura.clase == 'DESCONOCIDO':
         raise ErrorOperador('Este código no es de una guía. Elija la guía de la lista.')
     guia = buscar_guia(lectura)
-    if guia is None:  # v1.117.17: el QR de SUNAT trae la guía (RUC, serie y número)
+    if not sunat:
+        pass
+    elif guia is None:  # v1.117.17: el QR de SUNAT trae la guía (RUC, serie y número)
         _leer_sunat(lectura)
         if lectura.identifica_guia:
             guia = buscar_guia(lectura)
@@ -530,8 +533,48 @@ def _de_otra_solicitud(guia, cliente, elegida):
                          f'{elegida.numero}. Vuelva a sus solicitudes y elija esa.')
 
 
+def clave_destino(guia):
+    """v1.117.31: el destino de la guía para el recojo por destino: «DEPARTAMENTO|PROVINCIA» ('' sin destino)."""
+    return f'{guia.departamento}|{guia.provincia}' if guia.departamento else ''
+
+
+def destinos_de(solicitud):
+    """v1.117.31: los destinos de las guías de la solicitud, para escanear destino por destino: [{clave, nombre,
+    entregas, total, recogidas, faltan, guias}] (guias: las que faltan)."""
+    destinos = {}
+    for g in solicitud.guias.select_related('estado').order_by('departamento', 'provincia', 'serie', 'numero', 'pk'):
+        d = destinos.setdefault(clave_destino(g), {'clave': clave_destino(g), 'nombre': g.destino or 'Sin destino',
+                                                   'entregas': [], 'total': 0, 'recogidas': 0, 'guias': []})
+        d['total'] += 1
+        if g.estado.codigo == 'ATENDIDO':
+            d['guias'].append(g.numero_completo)
+        else:
+            d['recogidas'] += 1
+        if g.entrega_direccion and g.entrega_direccion not in d['entregas']:
+            d['entregas'].append(g.entrega_direccion)
+    for d in destinos.values():
+        d['faltan'] = len(d['guias'])
+    return sorted(destinos.values(), key=lambda d: (d['clave'] == '', d['nombre']))
+
+
+def _no_vino_en_el_pedido(elegida):
+    return ErrorOperador(f'Esta guía no está en la solicitud {elegida.numero}: no vino adjunta en el pedido del '
+                         f'cliente. Elíjala de la lista si es una de ellas, o avise a logística.')
+
+
+def _validar_destino(guia, elegida, destino):
+    """v1.117.31: el operador escanea por destino: la guía tiene que ir al destino que eligió."""
+    if elegida is None or destino in (None, '') or clave_destino(guia) == destino:
+        return
+    dep, _, prov = destino.partition('|')
+    nombre = f'{prov} ({dep})' if prov and prov != dep else dep
+    raise ErrorOperador(f'La guía {guia.numero_completo} va a {guia.destino or "un destino sin definir"}, no a '
+                        f'{nombre}. Sepárela y escanéela en el destino {guia.destino or "que corresponde"}.')
+
+
 @transaction.atomic
-def registrar_recojo(usuario, qr='', guia_id=None, latitud=None, longitud=None, ahora=None, solicitud=None):
+def registrar_recojo(usuario, qr='', guia_id=None, latitud=None, longitud=None, ahora=None, solicitud=None,
+                     destino=None):
     """El operador escanea el QR de la guía en el almacén del cliente: esa guía queda Confirmada con hora y GPS.
     v1.117.20: guía por guía; la solicitud pasa a Atendido cuando se escanea la última de sus guías (o cuando el
     operador termina el recojo aunque falte alguna: terminar_recojo).
@@ -539,7 +582,9 @@ def registrar_recojo(usuario, qr='', guia_id=None, latitud=None, longitud=None, 
     guías) y la solicitud no se cierra sola: se cierra cuando el operador toca «Finalizar»."""
     ahora = ahora or timezone.now()
     elegida = _solicitud_elegida(solicitud)
-    guia, lectura, origen = _guia_de_qr(qr, guia_id, permitir_nueva=True, usuario=usuario)
+    guia, lectura, origen = _guia_de_qr(qr, guia_id, permitir_nueva=True, usuario=usuario, sunat=elegida is None)
+    if guia is None and elegida is not None:  # v1.117.31: las guías llegan solo como adjuntos del pedido
+        raise _de_otra_solicitud(None, _tercero_por_ruc(lectura.ruc), elegida) or _no_vino_en_el_pedido(elegida)
     if guia is None:
         cliente = _tercero_por_ruc(lectura.ruc)
         error = _de_otra_solicitud(None, cliente, elegida)
@@ -563,6 +608,7 @@ def registrar_recojo(usuario, qr='', guia_id=None, latitud=None, longitud=None, 
     error = _de_otra_solicitud(guia, None, elegida)
     if error:
         raise error
+    _validar_destino(guia, elegida, destino)
     solicitud = guia.solicitud if guia.solicitud_id else (elegida or _solicitud_para(guia, usuario))
     guia.solicitud = solicitud
     guia.recogida_en, guia.recogida_por = ahora, _usuario(usuario)
@@ -619,7 +665,7 @@ def avance_recojo(solicitud):
     total = solicitud.guias.count()
     return {'solicitud': solicitud.pk, 'numero': solicitud.numero, 'cliente': solicitud.cliente.nombre,
             'total': total, 'recogidas': total - len(faltan), 'faltan': len(faltan),
-            'guias': [g.numero_completo for g in faltan[:10]]}
+            'guias': [g.numero_completo for g in faltan[:10]], 'destinos': destinos_de(solicitud)}
 
 
 def texto_avance(solicitud):
@@ -641,7 +687,7 @@ def solicitudes_por_recoger(usuario):
     from django.db.models import Case, IntegerField, Value, When
 
     from . import rutas as rr
-    qs = SolicitudRecojo.objects.filter(estado='ASIGNADO') \
+    qs = SolicitudRecojo.objects.filter(estado='ASIGNADO', observaciones='') \
         .filter(Q(operador=usuario) | Q(operador__isnull=True) | Q(ruta__operador=usuario)) \
         .select_related('cliente', 'ruta').annotate(mia=Case(
             When(ruta__operador=usuario, then=Value(0)), When(operador=usuario, then=Value(1)),
@@ -879,6 +925,76 @@ def _nueva_guia(partida_ubigeo, partida_direccion, llegada_ubigeo, llegada_direc
             vistos.add((tipo, num, ruc))
             DocumentoRelacionado.objects.create(guia=gr, tipo=tipo, numero=num, emisor_ruc=ruc)
     return gr
+
+
+def por_emitir_transportista(solicitud):
+    """v1.117.31: guías recogidas de la solicitud que aún no tienen su guía transportista del recojo."""
+    return [g for g in solicitud.guias.select_related('estado').order_by('serie', 'numero', 'pk')
+            if g.guia_transportista_id is None and g.estado.codigo != 'ATENDIDO']
+
+
+@transaction.atomic
+def emitir_transportista_recojo(solicitud, usuario=None, vehiculo=None, conductor=None, fecha=None):
+    """v1.117.31: la guía de remisión transportista (31) del recojo: la empresa traslada la mercadería del cliente
+    desde su almacén hasta el punto de llegada de su guía. Una por cada punto de llegada (y destinatario) de las
+    guías recogidas de la solicitud; cada una lleva «Mercadería según guía …» y las guías del cliente como documentos
+    relacionados. Después, en la planificación por destino, la guía remitente de la empresa las agrupa por destino
+    (emitir_consolidada). Devuelve las guías emitidas."""
+    from logistica.models import DocumentoRelacionado, GuiaItem, GuiaRemision
+    if vehiculo is None or conductor is None:
+        raise ErrorOperador('Elija el vehículo y el conductor que hicieron el recojo.')
+    guias = por_emitir_transportista(solicitud)
+    if not guias:
+        raise ErrorOperador('No hay guías recogidas sin su guía transportista.')
+    sin_datos = [g.numero_completo for g in guias if not g.datos_completos or not g.llegada_ubigeo]
+    if sin_datos:
+        raise ErrorOperador(f'Faltan los datos de {", ".join(sin_datos[:5])} (punto de llegada): complételos con su '
+                            f'XML o a mano antes de emitir.')
+    partida_ubigeo = solicitud.almacen_ubigeo or guias[0].partida_ubigeo
+    partida_direccion = solicitud.almacen or guias[0].partida_direccion
+    if not partida_ubigeo or not partida_direccion:
+        raise ErrorOperador('Falta la dirección o el distrito del almacén de recojo de la solicitud.')
+    cfg = ConfigOperador.actual()
+    fecha = fecha or timezone.localdate()
+    grupos = {}
+    for g in guias:
+        grupos.setdefault((g.llegada_ubigeo, g.llegada_direccion.strip().upper(), g.destinatario_doc), []).append(g)
+    emitidas = []
+    for (_, _, _), lote in grupos.items():
+        primera = lote[0]
+        serie, numero = _serie_siguiente('31', cfg.serie_transportista)
+        gr = GuiaRemision.objects.create(
+            tipo='31', serie=serie, numero=numero, fecha_emision=fecha, fecha_traslado=fecha,
+            motivo_traslado=primera.motivo_traslado if primera.motivo_traslado in dict(
+                GuiaRemision._meta.get_field('motivo_traslado').choices) else cfg.motivo_traslado,
+            descripcion_motivo=cfg.descripcion_motivo[:100], modalidad='02', remitente=solicitud.cliente,
+            destinatario=_destinatario(primera), vehiculo=vehiculo, conductor=conductor,
+            partida_ubigeo=partida_ubigeo, partida_direccion=partida_direccion[:250],
+            llegada_ubigeo=primera.llegada_ubigeo, llegada_direccion=primera.llegada_direccion[:250],
+            peso_bruto=sum((_peso_kg(g) for g in lote), D0) or Decimal('1'), unidad_peso='KGM',
+            numero_bultos=sum(g.bultos for g in lote) or len(lote), efecto_stock='NINGUNO',
+            observaciones=f'Recojo {solicitud.numero} · {len(lote)} guía(s) de {solicitud.cliente.nombre}'[:500])
+        for g in lote:
+            GuiaItem.objects.create(documento=gr, descripcion=f'MERCADERÍA SEGÚN GUÍA NRO. {g.numero_completo}'[:250],
+                                    unidad='NIU', cantidad=g.bultos or 1)
+            DocumentoRelacionado.objects.create(guia=gr, tipo='09', numero=g.numero_completo, emisor_ruc=g.emisor_ruc)
+            g.guia_transportista = gr
+            g.save(update_fields=['guia_transportista'])
+            BitacoraEstado.objects.create(guia=g, de=g.estado.nombre, a=g.estado.nombre, estado=g.estado,
+                                          usuario=_usuario(usuario), origen='PANTALLA',
+                                          detalle=f'Guía transportista del recojo {gr.serie}-{gr.numero}')
+        _enviar_si_automatico(gr)
+        emitidas.append(gr)
+    BitacoraEstado.objects.create(solicitud=solicitud, de=solicitud.get_estado_display(),
+                                  a=solicitud.get_estado_display(), usuario=_usuario(usuario), origen='PANTALLA',
+                                  detalle='Guía(s) transportista del recojo: ' +
+                                          ', '.join(f'{x.serie}-{x.numero}' for x in emitidas)[:200])
+    return emitidas
+
+
+def _serie_siguiente(tipo, serie):
+    from core.models import Serie
+    return Serie.siguiente(tipo, serie)
 
 
 @transaction.atomic
@@ -1207,7 +1323,7 @@ PIDE_FOTO = {'EMBARQUE': 'Tome la foto de la guía de envío', 'LLEGADA': 'Tome 
              'ENTREGA': 'Tome la foto de la entrega'}
 
 
-def verificar(usuario, paso, qr='', ident=None, solicitud=None):
+def verificar(usuario, paso, qr='', ident=None, solicitud=None, destino=None):
     """Lo que el celular muestra apenas escanea (verde o rojo) antes de «Confirmar». No cambia nada.
     v1.117.27: en el recojo, solicitud es la que el operador eligió: la guía tiene que ser de esa solicitud."""
     if paso not in PASOS:
@@ -1231,7 +1347,9 @@ def verificar(usuario, paso, qr='', ident=None, solicitud=None):
             raise ErrorOperador('Este despacho todavía no salió (falta su guía consolidada).')
         return {'titulo': f'Despacho a {grupo.destino}', 'detalle': f'{grupo.numero} · {grupo.guias.count()} guía(s)',
                 'foto': PIDE_FOTO['LLEGADA'], 'dni': False, 'opciones': AL_LLEGAR}
-    guia, lectura, _ = _guia_de_qr(qr, ident, permitir_nueva=paso == 'RECOJO')
+    guia, lectura, _ = _guia_de_qr(qr, ident, permitir_nueva=paso == 'RECOJO', sunat=elegida is None)
+    if guia is None and elegida is not None:  # v1.117.31: las guías llegan solo como adjuntos del pedido
+        raise _de_otra_solicitud(None, _tercero_por_ruc(lectura.ruc), elegida) or _no_vino_en_el_pedido(elegida)
     if guia is None:  # recojo de una guía que aún no está en Ceiba: se crea al confirmar
         cliente = _tercero_por_ruc(lectura.ruc)
         error = _de_otra_solicitud(None, cliente, elegida)
@@ -1251,6 +1369,7 @@ def verificar(usuario, paso, qr='', ident=None, solicitud=None):
         error = _de_otra_solicitud(guia, None, elegida)
         if error:
             raise error
+        _validar_destino(guia, elegida, destino)
     if paso == 'REPARTO':
         if codigo in ('EN_REPARTO', 'ENTREGADO'):
             raise ErrorOperador(f'La guía {guia.numero_completo} ya salió a reparto ({guia.estado.nombre}).',
@@ -1271,10 +1390,11 @@ def verificar(usuario, paso, qr='', ident=None, solicitud=None):
 
 
 def registrar(usuario, paso, qr='', ident=None, foto=None, dni='', firma='', latitud=None, longitud=None, ahora=None,
-              destino='', numero='', solicitud=None):
-    """Confirma el paso del celular. Devuelve el texto que se le muestra al operador."""
+              destino='', numero='', solicitud=None, destino_recojo=None):
+    """Confirma el paso del celular. Devuelve el texto que se le muestra al operador. v1.117.31: destino_recojo, el
+    destino que el operador eligió en el recojo («DEPARTAMENTO|PROVINCIA»)."""
     if paso == 'RECOJO':
-        g = registrar_recojo(usuario, qr, ident, latitud, longitud, ahora, solicitud)
+        g = registrar_recojo(usuario, qr, ident, latitud, longitud, ahora, solicitud, destino_recojo)
         if not g.solicitud_id:
             progreso = ''
         else:
@@ -1300,15 +1420,18 @@ def registrar(usuario, paso, qr='', ident=None, foto=None, dni='', firma='', lat
 
 
 # ---------------------------------------------------------------- listas cortas del celular
-def pendientes(usuario, paso, solicitud=None):
+def pendientes(usuario, paso, solicitud=None, destino=None):
     """Lista corta de lo pendiente para elegir sin teclear cuando el QR no se lee. v1.117.27: en el recojo, solo las
-    guías de la solicitud elegida."""
+    guías de la solicitud elegida (v1.117.31: y del destino elegido)."""
     if paso == 'SOLICITUDES':
         return solicitudes_por_recoger(usuario)
     if paso == 'RECOJO':
         qs = GuiaCliente.objects.filter(estado__codigo='ATENDIDO', solicitud__estado='ASIGNADO')
         if solicitud is not None:
             qs = qs.filter(solicitud=solicitud)
+            if destino is not None:
+                dep, _, prov = destino.partition('|')
+                qs = qs.filter(departamento=dep, provincia=prov) if dep else qs.filter(departamento='')
         else:
             qs = qs.filter(Q(solicitud__operador=usuario) | Q(solicitud__operador__isnull=True))
         # v1.117.15: en el orden de su ruta de recojo; v1.117.17: primero su ruta («Parada N»), luego las de otras

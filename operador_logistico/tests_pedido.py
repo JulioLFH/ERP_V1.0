@@ -1,0 +1,357 @@
+"""v1.117.31: el pedido de recojo con formato (RECOJO / ENTREGA / GUIAS, o la plantilla Excel) y las guías solo como
+adjuntos: una solicitud por cada dirección de recojo, el QR leído del PDF, la solicitud «Observada» si algo no cuadra,
+el recojo destino por destino con validación y la guía transportista (31) del recojo. Nunca se consulta SUNAT: las
+guías y sus QR se arman aquí (datos ficticios)."""
+import zlib
+from unittest.mock import patch
+
+from django.urls import reverse
+
+from ventas.crm_web import procesar_correo
+
+from . import entrada, lector_qr, pedido
+from . import rutas as rr
+from . import servicios as srv
+from .models import GuiaCliente, SolicitudRecojo
+from .tests import RUC_CLIENTE, Base, correo, xml_guia
+
+URL_A = 'https://e-factura.sunat.gob.pe/v1/contribuyente/gre/comprobantes/descargaqr?hashqr=QUFBQS9iYmIrY2Nj'
+URL_B = 'https://e-factura.sunat.gob.pe/v1/contribuyente/gre/comprobantes/descargaqr?hashqr=QkJCQi9kZGQrZWVl'
+URL_C = 'https://e-factura.sunat.gob.pe/v1/contribuyente/gre/comprobantes/descargaqr?hashqr=Q0NDQy9mZmYrZ2dn'
+
+
+def pdf_con_qr(texto_qr, lineas=(), bits=8):
+    """PDF con la imagen del QR (como la representación impresa de la guía) y unas líneas de texto."""
+    import zxingcpp
+    vista = memoryview(zxingcpp.write_barcode(zxingcpp.BarcodeFormat.QRCode, texto_qr, 132, 132))
+    alto, ancho = vista.shape
+    crudo = vista.tobytes()
+    if bits == 1:
+        fila = (ancho + 7) // 8
+        empacado = bytearray(fila * alto)
+        for y in range(alto):
+            for x in range(ancho):
+                if crudo[y * ancho + x] > 127:
+                    empacado[y * fila + (x >> 3)] |= 0x80 >> (x & 7)
+        crudo = bytes(empacado)
+    imagen = zlib.compress(crudo)
+
+    def esc(s):
+        return s.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+    flujo = (b'q 132 0 0 132 420 640 cm /Im0 Do Q ' + ' '.join(
+        f'BT /F1 9 Tf 1 0 0 1 40 {780 - 14 * i} Tm ({esc(t)}) Tj ET' for i, t in enumerate(lineas)).encode('latin-1'))
+    objetos = [b'<< /Type /Catalog /Pages 2 0 R >>',
+               b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+               b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Contents 4 0 R '
+               b'/Resources << /Font << /F1 5 0 R >> /XObject << /Im0 6 0 R >> >> >>',
+               b'<< /Length %d >>\nstream\n' % len(flujo) + flujo + b'\nendstream',
+               b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+               b'<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent %d '
+               b'/Filter /FlateDecode /Length %d >>\nstream\n' % (ancho, alto, bits, len(imagen)) + imagen +
+               b'\nendstream']
+    salida, posiciones = bytearray(b'%PDF-1.4\n'), []
+    for n, obj in enumerate(objetos, 1):
+        posiciones.append(len(salida))
+        salida += b'%d 0 obj\n' % n + obj + b'\nendobj\n'
+    xref = len(salida)
+    salida += b'xref\n0 %d\n0000000000 65535 f \n' % (len(objetos) + 1)
+    for pos in posiciones:
+        salida += b'%010d 00000 n \n' % pos
+    salida += b'trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % (len(objetos) + 1, xref)
+    return bytes(salida)
+
+
+def pdf_guia(serie, numero, url):
+    """PDF de la guía que no es de SUNAT (formato propio del cliente): solo su QR y su número."""
+    return pdf_con_qr(url, [f'GUIA DE REMISION REMITENTE ELECTRONICA {serie}-{int(numero):08d}', 'Representacion impresa'])
+
+
+XML = 'application/xml'
+PDF = 'application/pdf'
+CUERPO = """Buenos días, por favor recoger:
+
+RECOJO: Av. Los Frutales 450, La Molina
+CONTACTO: Rosa 999 111 222
+FECHA: 30/11/2026
+
+ENTREGA: Av. Ejército 100, Arequipa - Arequipa - Arequipa
+GUIAS: EG01-1, EG01-2
+
+ENTREGA: Av. Bolognesi 50, Tacna - Tacna - Tacna
+GUIAS: EG01-3
+"""
+
+
+class FormatoTest(Base):
+    def test_lee_varios_recojos_y_entregas(self):
+        p = pedido.leer_texto(CUERPO + '\nRECOJO: Panamericana Sur Km 38, Lurín\nENTREGA: Real Plaza, Piura - Piura - '
+                                       'Piura\nGUIAS: T003-00015387\nGUIAS: ninguna')
+        self.assertEqual(len(p['recojos']), 2)
+        r1, r2 = p['recojos']
+        self.assertEqual(r1['ubigeo'], '150114')
+        self.assertEqual(r1['contacto'], 'Rosa 999 111 222')
+        self.assertEqual([e['guias'] for e in r1['entregas']], [['EG01-1', 'EG01-2'], ['EG01-3']])
+        self.assertEqual([e['ubigeo'] for e in r1['entregas']], ['040101', '230101'])
+        self.assertEqual(r2['ubigeo'], '150119')
+        self.assertEqual(r2['entregas'][0]['guias'], ['T003-15387'])
+        self.assertEqual(len(p['errores']), 1)
+        self.assertIn('SERIE-NÚMERO', p['errores'][0])
+
+    def test_sin_formato_no_hay_recojos(self):
+        self.assertEqual(pedido.leer_texto('Hola, tenemos carga para mañana.')['recojos'], [])
+        p = pedido.leer_texto('ENTREGA: Arequipa\nGUIAS: EG01-1')
+        self.assertIn('ENTREGA antes de RECOJO', p['errores'][0])
+
+    def test_la_plantilla_excel_se_lee_igual_que_el_texto(self):
+        p = pedido.leer_excel(pedido.plantilla_excel())
+        self.assertEqual(len(p['recojos']), 1)
+        r = p['recojos'][0]
+        self.assertEqual(r['ubigeo'], '150114')
+        self.assertEqual(r['bultos'], 17)
+        self.assertEqual([e['guias'] for e in r['entregas']], [['T003-15387', 'T003-15388'], ['T003-15108']])
+        self.assertEqual(r['entregas'][1]['ubigeo'], '160113')
+
+
+class QrDelPdfTest(Base):
+    def test_lee_el_qr_de_la_imagen_del_pdf(self):
+        for bits in (8, 1):
+            with self.subTest(bits=bits):
+                self.assertEqual(lector_qr.qr_de_pdf(pdf_con_qr(URL_A, ['Guia EG01-1'], bits=bits)), [URL_A])
+
+    def test_pdf_sin_qr_o_danado(self):
+        from .tests_qr_sunat import pdf_texto
+        self.assertEqual(lector_qr.qr_de_pdf(pdf_texto(['Sin QR'])), [])
+        self.assertEqual(lector_qr.qr_de_pdf(b'%PDF-1.4 roto'), [])
+
+
+@patch('operador_logistico.lector_qr.obtener_datos_de_enlace',
+       side_effect=AssertionError('no se consulta SUNAT en el recojo con pedido'))
+class CorreoConFormatoTest(Base):
+    def enviar(self, cuerpo, adjuntos):
+        procesar_correo(correo('Despachos@Cliente.pe', 'Pedido de recojo', cuerpo, adjuntos))
+        return list(SolicitudRecojo.objects.order_by('pk'))
+
+    def adjuntos_ok(self):
+        return [('20512345678-09-EG01-1.xml', xml_guia('EG01', 1), XML),
+                ('20512345678-09-EG01-1.pdf', pdf_guia('EG01', 1, URL_A), PDF),
+                ('20512345678-09-EG01-2.xml', xml_guia('EG01', 2), XML),
+                ('guia EG01-2.pdf', pdf_guia('EG01', 2, URL_B), PDF),
+                ('EG01-3.xml', xml_guia('EG01', 3, ubigeo='230101', direccion='Av. Bolognesi 50, Tacna'), XML),
+                ('otro.pdf', pdf_guia('EG01', 3, URL_C), PDF)]
+
+    def test_pedido_completo_queda_listo_para_ruta(self, _):
+        [sol] = self.enviar(CUERPO, self.adjuntos_ok())
+        self.assertFalse(sol.observada, sol.observaciones)
+        self.assertEqual(sol.almacen, 'Av. Los Frutales 450, La Molina')
+        self.assertEqual(sol.almacen_ubigeo, '150114')
+        self.assertEqual(sol.contacto, 'Rosa 999 111 222')
+        self.assertEqual(len(sol.entregas), 2)
+        g1 = GuiaCliente.objects.get(serie='EG01', numero='1')
+        self.assertEqual(g1.qr_texto, URL_A)
+        self.assertEqual(g1.solicitud, sol)
+        self.assertTrue(g1.entrega_direccion.startswith('Av. Ejército 100'))
+        self.assertEqual(GuiaCliente.objects.get(numero='3').qr_texto, URL_C)  # por el texto del PDF
+        self.assertEqual(sol.guias.count(), 3)
+        self.assertIn(sol, list(rr.pendientes(sol.fecha_recojo)))
+
+    def test_dos_direcciones_de_recojo_son_dos_solicitudes(self, _):
+        cuerpo = CUERPO + '\nRECOJO: Panamericana Sur Km 38, Lurín\nENTREGA: Av. Ejército 100, Arequipa - ' \
+                          'Arequipa - Arequipa\nGUIAS: EG01-4\n'
+        s1, s2 = self.enviar(cuerpo, self.adjuntos_ok())
+        self.assertEqual((s1.pedido, s2.pedido), (s1.numero, s1.numero))
+        self.assertEqual(s2.almacen_ubigeo, '150119')
+        self.assertFalse(s1.observada, s1.observaciones)
+        self.assertTrue(s2.observada)
+        self.assertIn('EG01-4: no vino su PDF ni su XML adjunto', s2.observaciones)
+        self.assertNotIn(s2, list(rr.pendientes(s2.fecha_recojo)))
+        self.assertEqual(Oportunidad_de(s1), 1)
+
+    def test_destino_distinto_al_del_pedido_queda_observado(self, _):
+        cuerpo = CUERPO.replace('Av. Bolognesi 50, Tacna - Tacna - Tacna', 'Real Plaza, Piura - Piura - Piura')
+        [sol] = self.enviar(cuerpo, self.adjuntos_ok())
+        self.assertTrue(sol.observada)
+        self.assertIn('EG01-3: según su guía va a TACNA, pero el pedido la manda a PIURA', sol.observaciones)
+
+    def test_guia_solo_en_pdf_sin_datos_queda_observada(self, _):
+        adjuntos = [a for a in self.adjuntos_ok() if a[0] != '20512345678-09-EG01-2.xml']
+        [sol] = self.enviar(CUERPO, adjuntos)
+        g2 = GuiaCliente.objects.get(serie='EG01', numero='2')
+        self.assertEqual(g2.origen_datos, 'PDF')
+        self.assertFalse(g2.datos_completos)
+        self.assertEqual(g2.qr_texto, URL_B)
+        self.assertIn('EG01-2: no se pudieron leer sus datos', sol.observaciones)
+
+    def test_sin_formato_queda_observada_y_fuera_de_ruta(self, _):
+        [sol] = self.enviar('Hola, tenemos carga.', [('a.xml', xml_guia('EG01', 9), XML)])
+        self.assertTrue(sol.observada)
+        self.assertIn('no cumple el formato', sol.observaciones)
+        self.assertEqual(sol.guias.count(), 1)
+        from django.utils import timezone
+        self.assertNotIn(sol, list(rr.pendientes(timezone.localdate())))
+        self.assertNotIn(sol.pk, [s['solicitud'] for s in srv.solicitudes_por_recoger(self.admin)])
+        with self.assertRaises(rr.ErrorRuta):
+            rr.agregar(sol, rr.nueva(sol.creado.date(), self.admin))
+        entrada.levantar_observacion(sol, self.admin, 'Se llamó al cliente')
+        sol.refresh_from_db()
+        self.assertFalse(sol.observada)
+        self.assertIn(sol.pk, [s['solicitud'] for s in srv.solicitudes_por_recoger(self.admin)])
+
+    def test_el_pedido_en_excel(self, _):
+        from openpyxl import Workbook
+        import io
+        libro = Workbook()
+        h = libro.active
+        h.append([t for _, t in pedido.COLUMNAS])
+        h.append(['Av. Los Frutales 450', 'La Molina', 'Rosa', '', 'Av. Ejército 100', 'Arequipa - Arequipa - '
+                  'Arequipa', 'EG01-1', 2])
+        salida = io.BytesIO()
+        libro.save(salida)
+        [sol] = self.enviar('Adjunto el pedido.', [
+            ('pedido.xlsx', salida.getvalue(), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+            ('20512345678-09-EG01-1.xml', xml_guia('EG01', 1), XML),
+            ('20512345678-09-EG01-1.pdf', pdf_guia('EG01', 1, URL_A), PDF)])
+        self.assertFalse(sol.observada, sol.observaciones)
+        self.assertEqual(sol.almacen_ubigeo, '150114')
+        self.assertEqual(GuiaCliente.objects.get(numero='1').qr_texto, URL_A)
+
+
+def Oportunidad_de(sol):  # noqa: N802
+    from ventas.models import Oportunidad
+    return Oportunidad.objects.filter(solicitudes_recojo=sol).count()
+
+
+@patch('operador_logistico.lector_qr.obtener_datos_de_enlace',
+       side_effect=AssertionError('no se consulta SUNAT en el recojo con pedido'))
+class RecojoPorDestinoTest(Base):
+    def setUp(self):
+        super().setUp()
+        with patch('operador_logistico.lector_qr.obtener_datos_de_enlace', side_effect=AssertionError):
+            procesar_correo(correo('Despachos@Cliente.pe', 'Pedido', CUERPO, CorreoConFormatoTest.adjuntos_ok(None)))
+        self.sol = SolicitudRecojo.objects.get()
+        self.arequipa = 'AREQUIPA|AREQUIPA'
+        self.tacna = 'TACNA|TACNA'
+
+    def test_destinos_de_la_solicitud(self, _):
+        destinos = srv.avance_recojo(self.sol)['destinos']
+        self.assertEqual([(d['clave'], d['total'], d['faltan']) for d in destinos],
+                         [(self.arequipa, 2, 2), (self.tacna, 1, 1)])
+        self.assertTrue(destinos[0]['entregas'][0].startswith('Av. Ejército 100'))
+
+    def test_escanea_en_su_destino(self, _):
+        info = srv.verificar(self.admin, 'RECOJO', URL_A, solicitud=self.sol, destino=self.arequipa)
+        self.assertIn('EG01-1', info['detalle'])
+        g = srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino=self.arequipa)
+        self.assertEqual(g.estado.codigo, 'CONFIRMADO')
+        d = srv.avance_recojo(self.sol)['destinos'][0]
+        self.assertEqual((d['recogidas'], d['faltan'], d['guias']), (1, 1, ['EG01-2']))
+
+    def test_rechaza_la_guia_de_otro_destino(self, _):
+        with self.assertRaisesMessage(srv.ErrorOperador, 'va a TACNA, no a AREQUIPA'):
+            srv.verificar(self.admin, 'RECOJO', URL_C, solicitud=self.sol, destino=self.arequipa)
+        with self.assertRaisesMessage(srv.ErrorOperador, 'va a AREQUIPA, no a TACNA'):
+            srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino=self.tacna)
+        self.assertEqual(GuiaCliente.objects.get(qr_texto=URL_A).estado.codigo, 'ATENDIDO')
+
+    def test_guia_que_no_vino_en_el_pedido(self, _):
+        otra = URL_A.replace('QUFB', 'WFla')
+        for f in (srv.verificar, srv.registrar_recojo):
+            with self.subTest(f=f.__name__), self.assertRaisesMessage(srv.ErrorOperador, 'no vino adjunta en el pedido'):
+                if f is srv.verificar:
+                    f(self.admin, 'RECOJO', otra, solicitud=self.sol, destino=self.arequipa)
+                else:
+                    f(self.admin, otra, solicitud=self.sol, destino=self.arequipa)
+        self.assertEqual(GuiaCliente.objects.count(), 3)
+
+    def test_lista_corta_por_destino(self, _):
+        self.assertEqual(len(srv.pendientes(self.admin, 'RECOJO', self.sol, self.tacna)), 1)
+        self.assertEqual(len(srv.pendientes(self.admin, 'RECOJO', self.sol, self.arequipa)), 2)
+        self.assertEqual(len(srv.pendientes(self.admin, 'RECOJO', self.sol)), 3)
+
+    def test_celular_envia_el_destino(self, _):
+        self.client.force_login(self.admin)
+        r = self.client.post(reverse('operador_logistico:movil_registrar'),
+                             {'paso': 'RECOJO', 'qr': URL_A, 'solicitud': self.sol.pk, 'grupo_destino': self.tacna})
+        self.assertFalse(r.json()['ok'])
+        self.assertIn('no a TACNA', r.json()['mensaje'])
+        r = self.client.post(reverse('operador_logistico:movil_registrar'),
+                             {'paso': 'RECOJO', 'qr': URL_A, 'solicitud': self.sol.pk, 'grupo_destino': self.arequipa})
+        self.assertTrue(r.json()['ok'], r.json())
+        self.assertEqual(len(r.json()['recojo']['destinos']), 2)
+
+
+class TransportistaRecojoTest(Base):
+    def setUp(self):
+        super().setUp()
+        from logistica.models import Conductor, Vehiculo
+        with patch('operador_logistico.lector_qr.obtener_datos_de_enlace', side_effect=AssertionError):
+            procesar_correo(correo('Despachos@Cliente.pe', 'Pedido', CUERPO, CorreoConFormatoTest.adjuntos_ok(None)))
+        self.sol = SolicitudRecojo.objects.get()
+        self.vehiculo = Vehiculo.objects.create(placa='A7A897', marca='Hyundai')
+        self.conductor = Conductor.objects.create(numero_doc='44799506', nombres='Luis', apellidos='García',
+                                                  licencia='Q44799506')
+
+    def test_una_guia_transportista_por_punto_de_llegada(self):
+        for url, dest in ((URL_A, 'AREQUIPA|AREQUIPA'), (URL_B, 'AREQUIPA|AREQUIPA'), (URL_C, 'TACNA|TACNA')):
+            srv.registrar_recojo(self.admin, url, solicitud=self.sol, destino=dest)
+        emitidas = srv.emitir_transportista_recojo(self.sol, self.admin, self.vehiculo, self.conductor)
+        self.assertEqual(len(emitidas), 2)
+        a = next(g for g in emitidas if g.llegada_ubigeo == '040101')
+        self.assertEqual((a.tipo, a.serie), ('31', 'V001'))
+        self.assertEqual(a.remitente, self.cliente)
+        self.assertEqual((a.partida_ubigeo, a.partida_direccion), ('150114', 'Av. Los Frutales 450, La Molina'))
+        self.assertEqual((a.vehiculo, a.conductor), (self.vehiculo, self.conductor))
+        self.assertEqual([i.descripcion for i in a.items.all()],
+                         ['MERCADERÍA SEGÚN GUÍA NRO. EG01-1', 'MERCADERÍA SEGÚN GUÍA NRO. EG01-2'])
+        self.assertEqual(sorted(d.numero for d in a.relacionados.all()), ['EG01-1', 'EG01-2'])
+        self.assertEqual(GuiaCliente.objects.get(numero='1').guia_transportista, a)
+        with self.assertRaisesMessage(srv.ErrorOperador, 'No hay guías recogidas'):
+            srv.emitir_transportista_recojo(self.sol, self.admin, self.vehiculo, self.conductor)
+
+    def test_solo_las_recogidas_y_desde_la_pantalla(self):
+        with self.assertRaisesMessage(srv.ErrorOperador, 'No hay guías recogidas'):
+            srv.emitir_transportista_recojo(self.sol, self.admin, self.vehiculo, self.conductor)
+        srv.registrar_recojo(self.admin, URL_C, solicitud=self.sol, destino='TACNA|TACNA')
+        self.client.force_login(self.admin)
+        url = reverse('operador_logistico:solicitud', args=[self.sol.pk])
+        r = self.client.get(url)
+        self.assertContains(r, 'Emitir guía transportista')
+        self.assertContains(r, 'Entregas del pedido')
+        r = self.client.post(url, {'accion': 'transportista', 'vehiculo': self.vehiculo.pk,
+                                   'conductor': self.conductor.pk}, follow=True)
+        self.assertContains(r, 'Guía(s) transportista emitida(s): V001-')
+        self.assertEqual(GuiaCliente.objects.exclude(guia_transportista=None).count(), 1)
+
+
+class PantallasPedidoTest(Base):
+    def test_formato_y_plantilla(self):
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse('operador_logistico:formato_pedido'))
+        self.assertContains(r, 'RECOJO: Av. Los Frutales 450')
+        r = self.client.get(reverse('operador_logistico:plantilla_pedido'))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(pedido.leer_excel(r.content)['recojos'][0]['ubigeo'], '150114')
+
+    def test_observada_en_la_lista_y_levantar(self):
+        sol = srv.crear_solicitud(self.cliente, 'MANUAL', mensaje='x')
+        entrada.observar(sol, ['Falta la dirección de recojo.'])
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse('operador_logistico:solicitudes'))
+        self.assertContains(r, '1 solicitud(es) observada(s)')
+        r = self.client.get(reverse('operador_logistico:solicitudes') + '?estado=OBSERVADA')
+        self.assertContains(r, sol.numero)
+        url = reverse('operador_logistico:solicitud', args=[sol.pk])
+        self.assertContains(self.client.get(url), 'Falta la dirección de recojo.')
+        self.client.post(url, {'accion': 'levantar', 'detalle': 'Corregido'})
+        sol.refresh_from_db()
+        self.assertFalse(sol.observada)
+
+    def test_cargar_el_pdf_de_la_guia_desde_la_solicitud(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        sol = srv.crear_solicitud(self.cliente, 'MANUAL', mensaje='x')
+        self.client.force_login(self.admin)
+        url = reverse('operador_logistico:solicitud', args=[sol.pk])
+        r = self.client.post(url, {'accion': 'adjunto', 'archivo': SimpleUploadedFile(
+            f'{RUC_CLIENTE}-09-EG05-7.pdf', pdf_guia('EG05', 7, URL_A), content_type=PDF)}, follow=True)
+        self.assertContains(r, 'Guía EG05-7 cargada')
+        g = GuiaCliente.objects.get(serie='EG05')
+        self.assertEqual((g.qr_texto, g.solicitud, g.origen_datos), (URL_A, sol, 'PDF'))

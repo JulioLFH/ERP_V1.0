@@ -3,6 +3,15 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.31 — 29/11/2026 · Operador logístico: pedido con formato, guías solo adjuntas y recojo por destino
+- **Formato del pedido** (Operador logístico › Solicitudes › Formato del pedido): por correo o WhatsApp, las líneas RECOJO, ENTREGA y GUIAS, o la plantilla Excel descargable (una fila por guía). Puede haber varios recojos y varias entregas.
+- **Una solicitud por dirección de recojo.** Las del mismo mensaje comparten el número de pedido; cada guía queda con su dirección de entrega.
+- **Las guías llegan solo como adjuntos.** Del XML se leen sus datos; del PDF, su QR (con zxing-cpp) y sus datos si es el PDF de SUNAT. SUNAT no atiende la descarga del QR desde servidores fuera del Perú: así el recojo ya no la necesita.
+- **Solicitud «Observada».** Si falta el formato, una guía listada no viene adjunta, su destino no es el de su ENTREGA o no se leen sus datos, la solicitud no sale a ruta ni al celular hasta que logística corrige y toca «Levantar la observación». En la solicitud también se puede cargar el PDF de una guía.
+- **Recojo por destino en el celular.** Tras elegir la solicitud se elige el destino; al escanear se valida que la guía sea de esa solicitud y de ese destino (rojo si va a otro o si no vino en el pedido). Botón «Cambiar de destino».
+- **Guía transportista del recojo (31, serie V001)** desde la solicitud, con vehículo y conductor: una por punto de llegada, «Mercadería según guía NRO. …» y las guías del cliente como documentos relacionados. La guía consolidada de Go sigue agrupando por destino.
+- Nueva librería: zxing-cpp 2.3.0 (requirements.txt). Migración operador_logistico 0011.
+
 ## v1.117.30 — 29/11/2026 · Operador logístico: si SUNAT tarda, se espera más y se puede reintentar
 - **Más tiempo para SUNAT.** Al escanear el QR, Ceiba espera hasta 45 segundos a que SUNAT entregue la guía (antes 15: SUNAT a veces tarda más y la guía quedaba «QR-…» sin datos). El celular muestra «Leyendo la guía en SUNAT…» mientras tanto.
 - **Volver a escanear la completa.** Si la guía quedó sin datos porque SUNAT no respondió, al escanearla de nuevo se vuelve a leer de SUNAT: toma su serie y número reales, sus datos, su grupo de destino y el PDF como sustento.

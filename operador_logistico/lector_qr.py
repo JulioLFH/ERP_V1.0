@@ -384,3 +384,102 @@ def _leer_corrido(contenido):
     datos['completos'] = bool(datos['llegada_direccion'] and datos['llegada_ubigeo'] and datos['partida_direccion']
                               and datos['peso'] > 0)
     return datos
+
+
+# ---------------------------------------------------------------- v1.117.31: el QR que viene dentro del PDF adjunto
+# SUNAT no atiende la descarga del QR desde servidores fuera del Perú: las guías llegan como adjuntos del pedido y
+# el QR se lee del PDF al recibirlo (zxing-cpp). Así, al escanear la guía en el recojo, su enlace ya identifica la
+# guía cargada (GuiaCliente.qr_texto) sin descargar nada.
+MAX_PIXELES = 40_000_000
+
+
+def _gris(imagen):
+    """(ancho, alto, bytes en escala de grises) de una imagen del PDF, o None si su formato no se puede leer sin
+    librerías de imágenes (JPEG, paletas, CMYK)."""
+    filtro = imagen.get('/Filter')
+    filtros = [str(f) for f in filtro] if isinstance(filtro, list) else [str(filtro)] if filtro else []
+    if any(f in ('/DCTDecode', '/JPXDecode', '/JBIG2Decode', '/CCITTFaxDecode') for f in filtros):
+        return None
+    ancho, alto = int(imagen.get('/Width', 0)), int(imagen.get('/Height', 0))
+    if not ancho or not alto or ancho * alto > MAX_PIXELES:
+        return None
+    bits = int(imagen.get('/BitsPerComponent', 1 if imagen.get('/ImageMask') else 8))
+    espacio = imagen.get('/ColorSpace')
+    espacio = str(espacio) if not isinstance(espacio, list) else ''
+    datos = imagen.get_data()
+    if bits == 1:
+        fila = (ancho + 7) // 8
+        if len(datos) < fila * alto:
+            return None
+        decode = imagen.get('/Decode')
+        invertir = bool(decode) and float(decode[0]) == 1
+        claro, oscuro = (0, 255) if invertir else (255, 0)
+        px = bytearray(ancho * alto)
+        for y in range(alto):
+            r = datos[y * fila:(y + 1) * fila]
+            base = y * ancho
+            for x in range(ancho):
+                px[base + x] = claro if (r[x >> 3] >> (7 - (x & 7))) & 1 else oscuro
+        return ancho, alto, bytes(px)
+    if bits != 8:
+        return None
+    if espacio == '/DeviceGray' and len(datos) >= ancho * alto:
+        return ancho, alto, bytes(datos[:ancho * alto])
+    if espacio == '/DeviceRGB' and len(datos) >= ancho * alto * 3:
+        return ancho, alto, bytes((datos[i] * 30 + datos[i + 1] * 59 + datos[i + 2] * 11) // 100
+                                  for i in range(0, ancho * alto * 3, 3))
+    return None
+
+
+def _imagenes(recursos, profundidad=0):
+    if recursos is None or profundidad > 3:
+        return
+    xobjetos = recursos.get('/XObject')
+    if xobjetos is None:
+        return
+    for _, ref in xobjetos.get_object().items():
+        obj = ref.get_object()
+        if obj.get('/Subtype') == '/Image':
+            yield obj
+        elif obj.get('/Subtype') == '/Form':
+            yield from _imagenes(obj.get('/Resources'), profundidad + 1)
+
+
+def qr_de_pdf(contenido):
+    """Textos de los QR que trae el PDF (primero los enlaces de SUNAT). [] si no hay o no se pueden leer."""
+    import io
+    import logging
+    try:
+        import zxingcpp
+        from pypdf import PdfReader
+        lector = PdfReader(io.BytesIO(contenido))
+    except Exception:  # noqa: BLE001  (PDF dañado o falta la librería: la guía se elige de la lista)
+        logging.getLogger(__name__).warning('No se pudo abrir el PDF para leer su QR', exc_info=True)
+        return []
+    textos = []
+    for pagina in lector.pages[:5]:
+        try:
+            imagenes = list(_imagenes(pagina.get('/Resources')))
+        except Exception:  # noqa: BLE001
+            continue
+        for imagen in imagenes:
+            try:
+                gris = _gris(imagen)
+            except Exception:  # noqa: BLE001
+                gris = None
+            if gris is None:
+                continue
+            ancho, alto, px = gris
+            margen = max(8, ancho // 10)  # zona en blanco alrededor: zxing la necesita
+            total = ancho + 2 * margen
+            lienzo = bytearray(b'\xff' * (total * (alto + 2 * margen)))
+            for y in range(alto):
+                inicio = (y + margen) * total + margen
+                lienzo[inicio:inicio + ancho] = px[y * ancho:(y + 1) * ancho]
+            vista = memoryview(bytes(lienzo)).cast('B', (alto + 2 * margen, total))
+            try:
+                leidos = zxingcpp.read_barcodes(vista, formats=zxingcpp.BarcodeFormat.QRCode)
+            except Exception:  # noqa: BLE001
+                continue
+            textos += [b.text.strip() for b in leidos if b.text and b.text.strip() not in textos]
+    return sorted(textos, key=lambda t: not es_enlace_sunat(t))
