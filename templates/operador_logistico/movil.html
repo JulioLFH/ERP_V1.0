@@ -61,6 +61,7 @@ a.grande{text-decoration:none}
       {% if google %}<a class="grande verde" href="{{ google }}" target="_blank" rel="noopener">Abrir la ruta en Google Maps<small>las paradas que faltan, en orden</small></a>{% endif %}
       {% if entregas %}<p class="nota"><b>Al terminar, deje la carga en:</b>{% for e in entregas %}<br>{{ e.agencia.nombre|default:'agencia por definir' }}{% if e.direccion %} · {{ e.direccion }}{% endif %} ({{ e.destinos|join:', ' }}){% endfor %}</p>{% endif %}
     </div>{% endif %}
+    <div id="aviso-inicio" class="resultado oculto"></div>
     <h1>Mis solicitudes de recojo</h1>
     <p class="nota">Elija la solicitud del cliente donde está y escanee sus guías.</p>
     <div id="solicitudes"></div>
@@ -97,6 +98,14 @@ a.grande{text-decoration:none}
     <h1>Elija de la lista</h1>
     <div id="lista"></div>
     <button class="enlace" data-ir="p-escanear" type="button">‹ Volver a escanear</button>
+  </section>
+
+  <!-- 3b. v1.117.28: ¿Finalizar el recojo? (pantalla propia, sin ventanas del navegador) -->
+  <section class="pantalla" id="p-finalizar">
+    <h1>¿Finalizar el recojo?</h1>
+    <div id="fin-texto" class="resultado ok"></div>
+    <button class="grande verde" id="fin-si" type="button">Sí, finalizar</button>
+    <button class="grande sec" id="fin-no" type="button">No, seguir escaneando</button>
   </section>
 
   <!-- 4. Resultado y confirmación -->

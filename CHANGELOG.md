@@ -3,6 +3,10 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.28 — 28/11/2026 · Operador logístico: «Finalizar» funciona en todos los celulares
+- **«Finalizar» no hacía nada en algunos celulares.** La confirmación usaba la ventana del navegador, que no aparece en los navegadores dentro de otras apps (por ejemplo, al abrir el enlace desde WhatsApp), y el recojo no se cerraba. Ahora es una pantalla de la app: «¿Finalizar el recojo?» con «Sí, finalizar» y «No, seguir escaneando», y avisa las guías que faltan.
+- **Vuelve solo al menú principal.** Al finalizar, el celular regresa a «Mis solicitudes de recojo» con el aviso «Recojo terminado» en verde.
+
 ## v1.117.27 — 28/11/2026 · Operador logístico: en el celular, primero la solicitud de recojo
 - **Primero la solicitud.** Al entrar a la app del celular, el operador ve «Mis solicitudes de recojo» en el orden de su ruta (cliente, almacén, distrito, bultos y avance) y elige la del cliente donde está; recién ahí escanea. Ya no aparecen los pasos en la pantalla principal.
 - **Varias guías por solicitud.** Cada guía escaneada entra a la solicitud elegida (aunque no haya llegado por XML) y la solicitud ya no se cierra sola con la primera guía. Si la guía es de otra solicitud o de otro cliente, se avisa en rojo y no se registra.

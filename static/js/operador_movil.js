@@ -173,41 +173,65 @@
     if (recojo) nota.textContent = recojo.numero + ' · ' + textoAvance(recojo);
     $('a-solicitudes').classList.toggle('oculto', estado.paso !== 'RECOJO' || estado.fin);
   }
+  // v1.117.28: la confirmación es una pantalla de la app (window.confirm no se muestra en los navegadores dentro de
+  // otras apps, como WhatsApp, y «Finalizar» no hacía nada)
   document.querySelectorAll('.terminar-recojo').forEach(function (b) {
     b.addEventListener('click', function () {
       if (!recojo) return;
-      if (!navigator.onLine) { mal(); alert('Necesita señal para finalizar el recojo.'); return; }
-      var pregunta = '¿Finalizar el recojo de ' + recojo.numero + ' (' + recojo.cliente + ') con ' + recojo.recogidas +
-        (recojo.recogidas === 1 ? ' guía escaneada?' : ' guías escaneadas?');
+      detenerCamara();
+      var r = $('fin-texto');
+      r.className = 'resultado ' + (recojo.faltan ? 'amb' : 'ok');
+      r.innerHTML = '<div class="titulo"></div><div class="detalle"></div>';
+      r.querySelector('.titulo').textContent = recojo.numero + ' · ' + recojo.cliente;
+      var t = recojo.recogidas + (recojo.recogidas === 1 ? ' guía escaneada.' : ' guías escaneadas.');
       if (recojo.faltan) {
-        var lista = recojo.guias.join(', ') + (recojo.faltan > recojo.guias.length ? '…' : '');
-        pregunta = 'Faltan ' + recojo.faltan + ' de ' + recojo.total + ' guías por escanear: ' + lista +
-          '.\n\n' + pregunta + ' Las que faltan quedarán como «sin escanear».';
+        t += ' Faltan ' + recojo.faltan + ': ' + recojo.guias.join(', ') + (recojo.faltan > recojo.guias.length ? '…' : '') +
+          '. Quedarán como «sin escanear».';
       }
-      if (!window.confirm(pregunta)) return;
-      var cual = recojo.solicitud;
-      document.querySelectorAll('.terminar-recojo').forEach(function (x) { x.disabled = true; });
-      sincronizar().then(pendientesCola).then(function (cola) {  // primero lo que quedó guardado sin señal
-        if (cola.some(function (r) { return r.paso === 'RECOJO'; })) throw new Error('cola');
-        var f = new FormData(); f.append('solicitud', cual);
-        f.append('latitud', estado.gps ? estado.gps.lat : ''); f.append('longitud', estado.gps ? estado.gps.lng : '');
-        return post(D.urls.terminar, f);
-      }).then(function (j) {
-        if (j.ok) { bien(); mostrar('ok', '✓', 'Recojo terminado', j.mensaje); estado.fin = true; }
-        else { mal(); mostrar('mal', '✗', j.mensaje, ''); }
-        prepararResultado(false); despues(j.ok);
-        if (j.ok) pintarTerminar(null);
-      }).catch(function (e) {
-        mal();
-        mostrar('mal', '✗', 'No se pudo finalizar el recojo', e.message === 'cola'
-          ? 'Hay guías guardadas en el teléfono que aún no se envían. Espere la señal y vuelva a intentar.'
-          : 'Revise la señal y vuelva a intentar.');
-        prepararResultado(false);
-      }).then(function () {
-        document.querySelectorAll('.terminar-recojo').forEach(function (x) { x.disabled = false; });
-      });
+      r.querySelector('.detalle').textContent = t;
+      ir('p-finalizar');
     });
   });
+  $('fin-no').addEventListener('click', function () { ir('p-escanear'); });
+  $('fin-si').addEventListener('click', function () {
+    if (!recojo) { ir('p-inicio'); return; }
+    if (!navigator.onLine) { mal(); mostrar('mal', '✗', 'Sin señal', 'Necesita señal para finalizar el recojo.'); prepararResultado(false); return; }
+    var cual = recojo.solicitud, boton = $('fin-si');
+    boton.disabled = true; boton.textContent = 'Finalizando…';
+    var espera = function (p) {  // la cola del teléfono nunca deja colgado «Finalizar»
+      return Promise.race([p, new Promise(function (ok) { setTimeout(function () { ok([]); }, 6000); })]);
+    };
+    espera(sincronizar()).then(function () {
+      return espera(pendientesCola()).catch(function () { return []; });
+    }).then(function (cola) {
+      cola = cola || [];
+      if (cola.some(function (x) { return x.paso === 'RECOJO'; })) throw new Error('cola');  // lo guardado sin señal
+      var f = new FormData(); f.append('solicitud', cual);
+      f.append('latitud', estado.gps ? estado.gps.lat : ''); f.append('longitud', estado.gps ? estado.gps.lng : '');
+      return post(D.urls.terminar, f);
+    }).then(function (j) {
+      if (j.ok) {  // listo: vuelve solo al menú principal con el aviso en verde
+        bien(); estado.paso = null; estado.sol = null; estado.fin = false; pintarTerminar(null);
+        avisoInicio('ok', '✓ Recojo terminado', j.mensaje);
+        ir('p-inicio');
+      } else { mal(); mostrar('mal', '✗', j.mensaje, ''); prepararResultado(false); }
+    }).catch(function (e) {
+      mal();
+      mostrar('mal', '✗', 'No se pudo finalizar el recojo', e.message === 'cola'
+        ? 'Hay guías guardadas en el teléfono que aún no se envían. Espere la señal y vuelva a intentar.'
+        : e.message === 'sesion' ? 'Inicie sesión nuevamente.' : 'Revise la señal y vuelva a intentar.');
+      prepararResultado(false);
+    }).then(function () { boton.disabled = false; boton.textContent = 'Sí, finalizar'; });
+  });
+  function avisoInicio(clase, titulo, detalle) {
+    var a = $('aviso-inicio');
+    a.className = 'resultado ' + clase;
+    a.innerHTML = '<div class="titulo"></div><div class="detalle"></div>';
+    a.querySelector('.titulo').textContent = titulo;
+    a.querySelector('.detalle').textContent = detalle || '';
+    clearTimeout(avisoInicio.t);
+    avisoInicio.t = setTimeout(function () { a.className = 'resultado oculto'; }, 15000);
+  }
   $('ver-lista').addEventListener('click', function () {
     detenerCamara();
     var items = leerLocal(claveLista(estado.paso), []);
