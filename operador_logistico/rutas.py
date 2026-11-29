@@ -1,8 +1,9 @@
 """v1.117.15: rutas de recojo en Lima y Callao.
 
 La sugerencia toma las solicitudes de recojo pendientes del día (Asignado, sin ruta, con fecha pedida hasta ese día o
-sin fecha), las agrupa por zona (Norte, Centro, Este, Sur, Callao) según el distrito del almacén del cliente y abre
-otra ruta al pasar la capacidad de la unidad (kg, bultos o paradas). v1.117.16: la ruta se programa desde la dirección
+sin fecha). v1.117.25: primero por operador (la solicitud que ya tiene operador va a su ruta) y luego por
+cercanía (cada parada al operador que vive más cerca, de la más cercana a la más lejana, sin pasar la capacidad de
+la unidad: kg, bultos o paradas); lo que sobra se agrupa por zona (Norte, Centro, Este, Sur, Callao), sin operador. v1.117.16: la ruta se programa desde la dirección
 del operador: cada ruta va al operador libre que vive más cerca y sus paradas se ordenan por cercanía saliendo de su
 casa (vecino más cercano); el recorrido termina en la base de Go, donde la carga se entrega a la agencia o al transportista (no hay almacén). Sin operadores
 con dirección, la ruta sale de la base de Go. Logística la ajusta a mano y el operador la ve en el celular con el
@@ -153,24 +154,6 @@ def _centro(items):
     return (sum(float(i['lat']) for i in con) / len(con), sum(float(i['lon']) for i in con) / len(con))
 
 
-def _repartir(tramos, libres):
-    """A cada ruta, el operador libre que vive más cerca de sus paradas (primero los pares más cercanos).
-    Devuelve {índice de la ruta: (ficha, salida)}."""
-    pares = []
-    for n, tramo in enumerate(tramos):
-        c = _centro(tramo)
-        if c is None:
-            continue
-        for k, (_, o) in enumerate(libres):
-            pares.append((distancia_km(c, _xy(o)), n, k))
-    asignado, usados = {}, set()
-    for _, n, k in sorted(pares):
-        if n not in asignado and k not in usados:
-            asignado[n] = libres[k]
-            usados.add(k)
-    return asignado
-
-
 def punto(sol, perfil=None):
     """(latitud, longitud, fuente) del almacén de la solicitud, o (None, None, '')."""
     perfil = perfil if perfil is not None else ClienteLogistico.objects.filter(tercero_id=sol.cliente_id).first()
@@ -247,43 +230,101 @@ def pendientes(fecha):
         .filter(Q(fecha_recojo__isnull=True) | Q(fecha_recojo__lte=fecha)).select_related('cliente').order_by('creado')
 
 
+def _cabe(tramo, i, cfg):
+    """¿La parada entra en la ruta sin pasar la capacidad de la unidad (kg, bultos, paradas)?"""
+    if not tramo:
+        return True
+    kg = sum((x['kg'] for x in tramo), Decimal('0')) + i['kg']
+    bultos = sum(x['bultos'] for x in tramo) + i['bultos']
+    return not ((cfg.capacidad_kg and kg > cfg.capacidad_kg) or
+                (cfg.capacidad_bultos and bultos > cfg.capacidad_bultos) or
+                (cfg.max_paradas and len(tramo) + 1 > cfg.max_paradas))
+
+
+def _nombre_operador(u):
+    return ((u.get_full_name() or u.username) if u is not None else 'Sin operador')[:60]
+
+
 @transaction.atomic
 def sugerir(fecha, usuario=None, rehacer=False):
-    """Arma las rutas sugeridas del día con lo pendiente. rehacer: deshace antes las rutas del día que siguen en
-    «Armando» (las que ya salieron no se tocan). Devuelve las rutas creadas."""
+    """Arma las rutas sugeridas del día con lo pendiente. v1.117.25: primero por operador y luego por cercanía:
+    1. la solicitud que ya tiene operador va a la ruta de ese operador;
+    2. las demás van al operador que vive más cerca, empezando por la parada más cercana a alguno de ellos y así
+       hasta la más lejana, sin pasar la capacidad de la unidad;
+    3. lo que sobra (sin operadores con dirección, sin capacidad o sin ubicación) se agrupa por zona, sin operador.
+    Cada ruta de operador sale de su casa y ordena sus paradas por cercanía. Si el operador ya tiene una ruta del día
+    en «Armando», se le agregan ahí. rehacer: deshace antes las rutas del día que siguen en «Armando» (las que ya
+    salieron no se tocan). Devuelve las rutas creadas o cambiadas."""
     if rehacer:
         for r in RutaRecojo.objects.filter(fecha=fecha, estado='ARMANDO'):
             eliminar(r)
     cfg = ConfigOperador.actual()
     perfiles = {p.tercero_id: p for p in ClienteLogistico.objects.all()}
-    por_zona = {}
-    for sol in pendientes(fecha):
-        d = detalle(sol, perfiles.get(sol.cliente_id))
-        por_zona.setdefault(d['zona'], []).append(d)
-    desde = base()
-    rutas = []  # (nombre, paradas)
-    for zona in ZONAS + [SIN_ZONA]:
-        items = por_zona.get(zona)
-        if not items:
-            continue
-        tramos = _partir(_ordenar(items, desde), cfg)
-        rutas += [(zona if len(tramos) == 1 else f'{zona} {n}', tramo) for n, tramo in enumerate(tramos, 1)]
-    asignado = _repartir([tramo for _, tramo in rutas], operadores_libres(fecha))
+    items = [detalle(sol, perfiles.get(sol.cliente_id)) for sol in pendientes(fecha).select_related('operador')]
+    validos = {u.pk: u for u in operadores()}
+    en_curso = set(RutaRecojo.objects.filter(fecha=fecha, operador__isnull=False).exclude(estado='ARMANDO')
+                   .values_list('operador_id', flat=True))
+    fichas = {f.usuario_id: f for f in OperadorRecojo.objects.filter(usuario_id__in=validos).select_related('usuario')}
+    # 1. amarrar por operador: la solicitud que ya tiene su operador
+    por_operador, libres = {}, []
+    for i in items:
+        op = i['sol'].operador_id
+        if op in validos and op not in en_curso:
+            por_operador.setdefault(op, []).append(i)
+        else:
+            libres.append(i)
+    # 2. por cercanía: cada parada al operador más cercano que aún tenga capacidad, de la más cercana a la más lejana
+    casas = {uid: salida(f) for uid, f in fichas.items()
+             if f.activo and uid not in en_curso and salida(f) is not None}
+    sobran = []
+    con_lugar = [i for i in libres if i['lat'] is not None]
+    sin_lugar = [i for i in libres if i['lat'] is None]
+    while con_lugar and casas:
+        pares = sorted((distancia_km((i['lat'], i['lon']), _xy(o)), n, uid) for n, i in enumerate(con_lugar)
+                       for uid, o in casas.items() if _cabe(por_operador.get(uid, []), i, cfg))
+        if not pares:
+            break
+        _, n, uid = pares[0]
+        por_operador.setdefault(uid, []).append(con_lugar.pop(n))
+    sobran = con_lugar + sin_lugar
+    # rutas de cada operador (si se pasa de la capacidad con lo que ya tenía asignado, abre otra ruta suya)
     creadas = []
-    for n, (zona, tramo) in enumerate(rutas):
-        ficha, sale = asignado.get(n, (None, None))
-        if ficha is not None:
-            tramo = _ordenar(tramo, _xy(sale))  # sale de la casa del operador
-        ruta = RutaRecojo.objects.create(fecha=fecha, zona=zona, sugerida=True,
-                                         operador=ficha.usuario if ficha else None,
-                                         placa=(ficha.placa or '').upper()[:15] if ficha else '',
-                                         creado_por=usuario if _es_usuario(usuario) else None)
-        for orden, i in enumerate(tramo, 1):
-            cambios = {'ruta': ruta, 'orden_ruta': orden}
-            if ficha is not None:
-                cambios['operador'] = ficha.usuario
-            SolicitudRecojo.objects.filter(pk=i['sol'].pk).update(**cambios)
-        creadas.append(ruta)
+    for uid, paradas in por_operador.items():
+        u = validos[uid]
+        ficha = fichas.get(uid)
+        sale = salida(ficha) if ficha else None
+        existente = RutaRecojo.objects.filter(fecha=fecha, operador_id=uid, estado='ARMANDO').order_by('pk').first()
+        orden = _ordenar(paradas, _xy(sale) or base())
+        tramos = _partir(orden, cfg)
+        for n, tramo in enumerate(tramos):
+            if n == 0 and existente is not None:
+                ruta = existente
+            else:
+                nombre = _nombre_operador(u) if len(tramos) == 1 and existente is None else \
+                    f'{_nombre_operador(u)[:55]} {n + 1 if existente is None else n + 1}'
+                ruta = RutaRecojo.objects.create(fecha=fecha, zona=nombre, sugerida=True, operador=u,
+                                                 placa=((ficha.placa if ficha else '') or '').upper()[:15],
+                                                 creado_por=usuario if _es_usuario(usuario) else None)
+            base_orden = ruta.paradas.aggregate(m=Max('orden_ruta'))['m'] or 0
+            for k, i in enumerate(tramo, 1):
+                SolicitudRecojo.objects.filter(pk=i['sol'].pk).update(ruta=ruta, orden_ruta=base_orden + k, operador=u)
+            if ruta == existente:
+                ordenar_por_cercania(ruta)
+            creadas.append(ruta)
+    # 3. lo que sobra, por zona y sin operador
+    por_zona = {}
+    for i in sobran:
+        por_zona.setdefault(i['zona'], []).append(i)
+    for zona in ZONAS + [SIN_ZONA]:
+        if not por_zona.get(zona):
+            continue
+        tramos = _partir(_ordenar(por_zona[zona], base()), cfg)
+        for n, tramo in enumerate(tramos, 1):
+            ruta = RutaRecojo.objects.create(fecha=fecha, zona=zona if len(tramos) == 1 else f'{zona} {n}',
+                                             sugerida=True, creado_por=usuario if _es_usuario(usuario) else None)
+            for orden, i in enumerate(tramo, 1):
+                SolicitudRecojo.objects.filter(pk=i['sol'].pk).update(ruta=ruta, orden_ruta=orden)
+            creadas.append(ruta)
     return creadas
 
 

@@ -150,28 +150,54 @@ class RutaDesdeElOperadorTest(BaseRutas):
             OperadorRecojo.objects.create(usuario=u, **ficha)
         return u
 
-    def test_sugerir_da_a_cada_operador_la_ruta_mas_cercana_a_su_casa(self):
+    def test_sugerir_primero_por_operador_y_luego_por_cercania(self):
+        """v1.117.25: cada parada al operador que vive más cerca, de la más cercana a la más lejana; la que ya tiene
+        operador va a la ruta de ese operador."""
         ana = self.operador('ana', direccion='Av. Túpac Amaru 100', ubigeo='150110',
                             latitud=D('-11.940000'), longitud=D('-77.060000'))
-        beto = self.operador('beto', ubigeo='150140', placa='xyz-1')  # solo el distrito
+        beto = self.operador('beto', ubigeo='150140', placa='xyz-1')  # solo el distrito (Surco)
         self.operador('carla', latitud=D('-12.050000'), longitud=D('-77.120000'), activo=False)  # hoy no sale
-        self.operador('dani')  # sin dirección
+        dani = self.operador('dani')  # sin dirección
+        SolicitudRecojo.objects.filter(pk=self.sol_callao.pk).update(operador=dani)  # logística ya se la dio
         rr.sugerir(self.hoy)
-        norte, sur, callao = (RutaRecojo.objects.get(zona=z) for z in ('Norte', 'Sur', 'Callao'))
-        self.assertEqual((norte.operador, sur.operador, callao.operador), (ana, beto, None))
-        self.assertEqual(sur.placa, 'XYZ-1')
+        r_ana, r_beto, r_dani = (RutaRecojo.objects.get(operador=u) for u in (ana, beto, dani))
+        self.assertEqual(RutaRecojo.objects.filter(operador__isnull=True).count(), 0)
+        self.assertEqual(r_beto.placa, 'XYZ-1')
         # sale de la casa de Ana (Comas): primero Comas, luego Los Olivos
-        self.assertEqual(self.zonas()['Norte'], [self.sol_comas.pk, self.sol_olivos.pk])
+        self.assertEqual([s.pk for s in r_ana.paradas_en_orden()], [self.sol_comas.pk, self.sol_olivos.pk])
+        self.assertEqual([s.pk for s in r_beto.paradas_en_orden()], [self.sol_surco.pk])
+        self.assertEqual([s.pk for s in r_dani.paradas_en_orden()], [self.sol_callao.pk])
         self.assertEqual(self.sol(self.sol_olivos).operador, ana)
-        g = rr.enlace_google(norte)
+        self.assertEqual(r_ana.zona, 'ana')
+        g = rr.enlace_google(r_ana)
         self.assertIn('origin=-11.940000%2C-77.060000', g)
         self.assertIn('destination=-12.046400%2C-77.042800', g)  # termina en la base de Go
-        self.assertIn('origin=Santiago%20de%20Surco%2C%20Lima%2C%20Per%C3%BA', rr.enlace_google(sur))
-        self.assertEqual(rr.origen(callao)['fuente'], 'go')  # sin operador: sale de la base de Go
-        # un operador con ruta abierta ese día ya no recibe otra
+        self.assertIn('origin=Santiago%20de%20Surco%2C%20Lima%2C%20Per%C3%BA', rr.enlace_google(r_beto))
+        self.assertEqual(rr.origen(r_dani)['fuente'], 'go')  # sin dirección: sale de la base de Go
+        # lo nuevo del día se suma a la ruta del operador más cercano que sigue en «Armando»
         nueva = self.otra('20100000014', 'Comas Dos SAC', '150110')
         rr.sugerir(self.hoy)
-        self.assertIsNone(self.sol(nueva).ruta.operador)
+        self.assertEqual(self.sol(nueva).ruta, r_ana)
+        self.assertEqual(r_ana.paradas.count(), 3)
+        # con un solo operador, todo va a su ruta en orden de cercanía hasta la más lejana
+        RutaRecojo.objects.update(estado='ARMANDO')
+        SolicitudRecojo.objects.update(operador=None)
+        OperadorRecojo.objects.exclude(usuario=beto).update(activo=False)
+        rr.sugerir(self.hoy, rehacer=True)
+        self.assertEqual(RutaRecojo.objects.count(), 1)
+        self.assertEqual(RutaRecojo.objects.get().operador, beto)
+        self.assertEqual(self.zonas()['beto'][0], self.sol_surco.pk)  # vive en Surco
+
+    def test_capacidad_del_operador_pasa_al_siguiente_mas_cercano(self):
+        ConfigOperador.objects.update(max_paradas=1)
+        ana = self.operador('ana', latitud=D('-11.940000'), longitud=D('-77.060000'))  # Comas
+        beto = self.operador('beto', latitud=D('-11.990000'), longitud=D('-77.070000'))  # Los Olivos
+        rr.sugerir(self.hoy)
+        self.assertEqual(self.sol(self.sol_comas).ruta.operador, ana)
+        self.assertEqual(self.sol(self.sol_olivos).ruta.operador, beto)
+        # sin capacidad en ningún operador: lo demás por zona, sin operador
+        self.assertIsNone(self.sol(self.sol_surco).ruta.operador)
+        self.assertEqual(self.sol(self.sol_surco).ruta.zona, 'Sur')
 
     def test_asignar_reordena_saliendo_de_la_casa_del_operador(self):
         rr.sugerir(self.hoy)

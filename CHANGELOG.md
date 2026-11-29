@@ -3,6 +3,11 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.26 — 28/11/2026 · Operador logístico: «Sugerir rutas» primero por operador y luego por cercanía
+- **Primero por operador.** La solicitud que ya tiene operador asignado va a la ruta de ese operador (antes se ignoraba y la sugerencia armaba rutas por zona).
+- **Luego por cercanía.** Las demás van al operador que vive más cerca, empezando por la parada más cercana a alguno de ellos y así hasta la más lejana, sin pasar la capacidad de la unidad; con un solo operador, todo va a su ruta. Si el operador ya tiene una ruta del día en «Armando», se le agregan ahí.
+- Lo que sobra (sin operadores con dirección, sin capacidad o sin ubicación) se agrupa por zona, sin operador, como antes. Cada ruta de operador se llama con su nombre, sale de su casa y ordena sus paradas por cercanía.
+
 ## v1.117.25 — 28/11/2026 · Operador logístico: ruta de destino por departamento, entrega en la agencia con la guía de envío y contrato en CRM › Contratos
 - **Ruta de destino por departamento.** Las guías se agrupan por departamento de destino (ya no por provincia): Arequipa y Caylloma van juntas, y Tacna junta lo de todos los clientes. Un grupo lleva un solo departamento: al mover una guía solo se ofrecen los grupos de su departamento (o uno nuevo), y el sistema no deja mezclar destinos.
 - **Fecha de envío.** Cada ruta de destino tiene su fecha de envío (el día que se deja la carga en la agencia); el tablero ordena los grupos por esa fecha y el celular la muestra.
