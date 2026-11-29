@@ -5,7 +5,7 @@
   <h1 class="page-title mb-0">Tablero por destino</h1>
   <a href="{% url 'operador_logistico:consolidados' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-truck"></i> Consolidados</a>
 </div>
-<p class="small text-muted">Las guías recogidas se agrupan solas por departamento y provincia de destino, de cualquier cliente. Logística confirma cada grupo o mueve guías entre grupos; luego emite una guía consolidada por grupo. No hay almacén de Go: del recojo la carga va directo al transporte. Cada grupo tiene su operador de destino, que lo recibe y lo entrega o lo guarda en custodia en su casa (<a href="{% url 'operador_logistico:operadores_destino' %}">operadores de destino</a>).</p>
+<p class="small text-muted">Las guías recogidas se agrupan solas por departamento y provincia de destino, de cualquier cliente. Logística confirma cada grupo o mueve guías entre grupos; luego emite una guía consolidada por grupo. No hay almacén de Go: los operadores de recojo dejan la carga en la agencia de embarque planificada para cada destino; viaja hasta la agencia de llegada, donde la recoge el operador de destino, que la entrega o la guarda en custodia en su casa. La ruta de destino también se planifica en la Ruta de recojo (<a href="{% url 'operador_logistico:operadores_destino' %}">operadores de destino</a>).</p>
 <div class="row g-3">
 {% for grupo, guias in grupos %}
   <div class="col-xl-4 col-lg-6"><div class="card h-100{% if grupo.estado == 'CONFIRMADO' %} border-success{% endif %}">
@@ -13,7 +13,7 @@
       <span><b>{{ grupo.destino }}</b> · <a href="{% url 'operador_logistico:consolidado' grupo.pk %}">{{ grupo.numero }}</a></span>
       <span class="badge text-bg-{% if grupo.estado == 'CONFIRMADO' %}success{% else %}secondary{% endif %}">{{ grupo.get_estado_display }}</span>
     </div>
-    <div class="px-3 py-2 small border-bottom">{% if planificar %}<form method="post" class="d-flex gap-1 align-items-center">{% csrf_token %}<input type="hidden" name="accion" value="operador"><input type="hidden" name="grupo" value="{{ grupo.pk }}"><label class="text-nowrap" for="op-{{ grupo.pk }}">Recibe en destino:</label><select id="op-{{ grupo.pk }}" name="operador" class="form-select form-select-sm"><option value="">— sin operador —</option>{% for u in operadores %}<option value="{{ u.pk }}"{% if u.pk == grupo.operador_destino_id %} selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>{% endfor %}</select><button class="btn btn-sm btn-outline-secondary">Guardar</button></form>{% else %}Recibe en destino: <b>{% firstof grupo.operador_destino.get_full_name grupo.operador_destino.username 'sin operador' %}</b>{% endif %}</div>
+    <div class="px-3 py-2 border-bottom">{% include 'operador_logistico/_plan_destino.html' %}</div>
     <ul class="list-group list-group-flush small">{% for g in guias %}
       <li class="list-group-item">
         <div class="d-flex justify-content-between gap-2"><a href="{% url 'operador_logistico:guia' g.pk %}">{{ g.numero_completo }}</a>{% include 'operador_logistico/_estado.html' with e=g.estado %}</div>
@@ -29,10 +29,10 @@
       {% if planificar %}{% if grupo.estado == 'ARMANDO' %}<form method="post">{% csrf_token %}<input type="hidden" name="accion" value="confirmar"><input type="hidden" name="grupo" value="{{ grupo.pk }}"><button class="btn btn-sm btn-success"><i class="bi bi-check2"></i> Confirmar grupo</button></form>{% else %}<a href="{% url 'operador_logistico:consolidado' grupo.pk %}" class="btn btn-sm btn-primary">Emitir guía consolidada</a>{% endif %}{% endif %}
     </div>
   </div></div>
-{% empty %}<div class="col-12"><div class="alert alert-info">No hay guías recogidas por despachar.</div></div>{% endfor %}
+{% empty %}<div class="col-12"><div class="alert alert-info">No hay guías por despachar.</div></div>{% endfor %}
 </div>
 {% if sin_destino %}
-<div class="card mt-3 border-warning"><div class="card-header">Recogidas sin destino (esperan su XML)</div>
+<div class="card mt-3 border-warning"><div class="card-header">Sin destino (esperan su XML)</div>
 <ul class="list-group list-group-flush small">{% for g in sin_destino %}<li class="list-group-item d-flex justify-content-between"><a href="{% url 'operador_logistico:guia' g.pk %}">{{ g.numero_completo }}</a><span>{{ g.cliente.nombre }}</span>{% include 'operador_logistico/_estado.html' with e=g.estado %}</li>{% endfor %}</ul></div>
 {% endif %}
 {% endblock %}

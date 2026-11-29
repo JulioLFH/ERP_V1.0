@@ -369,6 +369,11 @@ class Consolidado(models.Model):
     operador_destino = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                          related_name='consolidados_destino', verbose_name='Operador de destino',
                                          help_text='Quien recibe el despacho en destino y entrega o guarda en custodia')
+    # v1.117.24: ruta de destino planificada con la ruta de recojo: los operadores de recojo dejan la carga en la
+    # agencia de embarque del transportista; viaja hasta la agencia de llegada, donde la recoge el operador de destino
+    embarque_ubigeo = models.CharField('Ubigeo de la agencia de embarque', max_length=6, blank=True)
+    embarque_direccion = models.CharField('Agencia de embarque (donde se deja la carga)', max_length=250, blank=True,
+                                          help_text='Ahí termina la ruta de recojo: no hay almacén de Go')
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -391,6 +396,11 @@ class Consolidado(models.Model):
     @property
     def abierto(self):
         return self.estado in ('ARMANDO', 'CONFIRMADO')
+
+    @property
+    def planificado(self):
+        """v1.117.24: ya se sabe quién lo lleva, dónde se deja y a dónde llega."""
+        return bool(self.transportista_id and self.embarque_direccion and self.llegada_direccion)
 
     def save(self, *args, **kwargs):
         if not self.token:

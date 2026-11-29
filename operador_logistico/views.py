@@ -196,11 +196,8 @@ def planificacion(request):
                                             request.user)
                 messages.success(request, f'Grupo {grupo.numero} confirmado: ya puede emitir su guía consolidada.')
                 return redirect('operador_logistico:consolidado', grupo.pk)
-            elif accion == 'operador':  # v1.117.23: quién recibe el despacho en destino
-                grupo = get_object_or_404(Consolidado, pk=request.POST.get('grupo') or 0)
-                operador = _operador_post(request)
-                srv.asignar_operador_destino(grupo, operador, request.user)
-                messages.success(request, f'{grupo.numero}: operador de destino {srv._nombre(operador)}.')
+            elif accion == 'plan_destino':  # v1.117.24
+                _guardar_plan(request)
         except srv.ErrorOperador as exc:
             _error(request, exc)
         return redirect('operador_logistico:planificacion')
@@ -208,7 +205,26 @@ def planificacion(request):
     grupos, sin_destino = srv.tablero()
     return render(request, 'operador_logistico/planificacion.html', {
         'grupos': grupos, 'sin_destino': sin_destino, 'abiertos': [g for g, _ in grupos],
-        'planificar': puede(request.user, 'operador_logistico.planificar'), 'operadores': rr.operadores()})
+        'planificar': puede(request.user, 'operador_logistico.planificar'), 'operadores': rr.operadores(),
+        'transportistas': _transportistas()})
+
+
+def _transportistas():
+    return Tercero.objects.filter(activo=True, tipo__in=('PROVEEDOR', 'AMBOS')).order_by('nombre')
+
+
+def _guardar_plan(request):
+    """v1.117.24: ruta de destino de un grupo (desde la ruta de recojo o el tablero por destino)."""
+    P = request.POST
+    grupo = get_object_or_404(Consolidado, pk=P.get('grupo') or 0)
+    valor = P.get('transportista') or ''
+    transportista = _transportistas().filter(pk=valor if valor.isdigit() else 0).first() if valor else None
+    if valor and transportista is None:
+        raise srv.ErrorOperador('Elija la agencia o transportista de la lista (proveedores).')
+    srv.planificar_destino(grupo, request.user, transportista, P.get('embarque_ubigeo', ''),
+                           P.get('embarque_direccion', ''), P.get('llegada_ubigeo', ''), P.get('llegada_direccion', ''),
+                           _operador_post(request))
+    messages.success(request, f'Ruta de destino de {grupo.numero} ({grupo.destino}) guardada.')
 
 
 def _operador_post(request, campo='operador'):
@@ -241,7 +257,9 @@ def consolidado(request, pk):
     c = get_object_or_404(Consolidado.objects.select_related('guia', 'transportista', 'agencia_destino',
                                                              'hoja_reparto'), pk=pk)
     emitir = EmitirForm(request.POST if request.POST.get('accion') == 'emitir' else None,
-                        initial={'fecha': timezone.localdate(), 'transportista': c.transportista_id})
+                        initial={'fecha': timezone.localdate(), 'transportista': c.transportista_id,
+                                 'agencia': c.agencia_destino_id, 'llegada_ubigeo': c.llegada_ubigeo,
+                                 'llegada_direccion': c.llegada_direccion})
     transporte = TransportistaForm(request.POST if request.POST.get('accion') == 'transportista' else None,
                                    request.FILES or None,
                                    initial={'transportista': c.transportista_id, 'tipo': c.doc_transportista_tipo or '31',
@@ -435,11 +453,8 @@ def rutas(request):
                 rr.quitar(sol)
             elif accion in ('subir', 'bajar') and sol is not None:
                 rr.mover(sol, -1 if accion == 'subir' else 1)
-            elif accion == 'operador_destino':  # v1.117.23: destino planificado desde el recojo
-                guia = get_object_or_404(GuiaCliente, pk=P.get('guia') or 0)
-                operador = _operador_post(request)
-                srv.cambiar_operador_destino(guia, operador, request.user)
-                messages.success(request, f'Guía {guia.numero_completo}: recibe en destino {srv._nombre(operador)}.')
+            elif accion == 'plan_destino':  # v1.117.24: la ruta de destino se planifica con la de recojo
+                _guardar_plan(request)
             elif ruta is None:
                 raise rr.ErrorRuta('Elija la ruta.')
             elif accion == 'ordenar':
@@ -468,12 +483,15 @@ def rutas(request):
                       'bultos': sum(d['bultos'] for d in paradas),
                       'hechas': sum(1 for d in paradas if d['sol'].estado != 'ASIGNADO'),
                       'google': rr.enlace_google(r, paradas), 'origen': rr.origen(r)})
+    for x in lista:
+        x['entregas'] = rr.entregas(x['paradas'])
     sin_ruta = [rr.detalle(s, perfiles.get(s.cliente_id)) for s in rr.pendientes(fecha)]
     operadores = rr.operadores()
+    grupos, _ = srv.tablero()
     return render(request, 'operador_logistico/rutas.html', {
         'fecha': fecha, 'rutas': lista, 'sin_ruta': sin_ruta, 'operadores': operadores, 'cfg': ConfigOperador.actual(),
         'base': rr.base(), 'planificar': puede(request.user, 'operador_logistico.planificar'),
-        'con_salida': len(rr.operadores_libres(fecha)),
+        'con_salida': len(rr.operadores_libres(fecha)), 'grupos': grupos, 'transportistas': _transportistas(),
         'abiertas': [x['r'] for x in lista if x['r'].estado != 'CERRADA']})
 
 

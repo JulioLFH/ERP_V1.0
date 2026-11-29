@@ -200,7 +200,8 @@ def detalle(sol, perfil=None):
     ubigeo = sol.almacen_ubigeo or (perfil.almacen_ubigeo if perfil else '')
     return {'sol': sol, 'lat': lat, 'lon': lon, 'fuente': fuente, 'bultos': bultos, 'kg': kg,
             'distrito': distrito(ubigeo), 'zona': zona_de(ubigeo),
-            'guias': list(sol.guias.select_related('estado', 'operador_destino').order_by('serie', 'numero'))}
+            'guias': list(sol.guias.select_related('estado', 'operador_destino', 'consolidado__transportista')
+                          .order_by('serie', 'numero'))}
 
 
 def _ordenar(items, desde):
@@ -429,16 +430,39 @@ def _almacen_go():
     return f'{b[0]},{b[1]}' if b else (ConfigOperador.actual().base_direccion or '')
 
 
+def entregas(detalles):
+    """v1.117.24: dónde deja el operador de recojo lo que recoge: la agencia de embarque de la ruta de destino de
+    cada guía. [{'agencia', 'direccion', 'ubigeo', 'destinos', 'guias'}], la que lleva más guías primero."""
+    lugares = {}
+    for d in detalles:
+        for g in d.get('guias', []):
+            c = g.consolidado
+            if c is None:
+                continue
+            clave = (c.transportista_id, c.embarque_direccion)
+            x = lugares.setdefault(clave, {'agencia': c.transportista, 'direccion': c.embarque_direccion,
+                                           'ubigeo': c.embarque_ubigeo, 'destinos': [], 'guias': 0})
+            if c.destino not in x['destinos']:
+                x['destinos'].append(c.destino)
+            x['guias'] += 1
+    return sorted(lugares.values(), key=lambda x: -x['guias'])
+
+
 def enlace_google(ruta, detalles=None):
     """Recorrido en Google Maps: sale de la casa del operador (o de la base de Go), pasa por las paradas pendientes en
-    orden y termina en la base de Go, donde se entrega al transporte. Google abre hasta 10 paradas: con más, el
-    enlace lleva las primeras."""
+    orden y termina en la agencia de embarque donde se deja la carga (no hay almacén de Go; si la carga va a varias
+    agencias o aún no se planifica, en la base de Go). Google abre hasta 10 paradas: con más, el enlace lleva las
+    primeras."""
     detalles = detalles if detalles is not None else [detalle(s) for s in ruta.paradas_en_orden()]
     puntos = [_lugar(d) for d in detalles if d['sol'].estado == 'ASIGNADO'][:MAX_GOOGLE]
     if not puntos:
         return ''
     sale = _lugar_salida(origen(ruta))
-    fin = _almacen_go()
+    agencias = [x for x in entregas(detalles) if x['direccion']]
+    if len(agencias) == 1:
+        fin = ', '.join(p for p in (agencias[0]['direccion'], distrito(agencias[0]['ubigeo'])) if p)
+    else:
+        fin = _almacen_go()
     if fin:
         destino, intermedios = fin, puntos[:9]
     else:

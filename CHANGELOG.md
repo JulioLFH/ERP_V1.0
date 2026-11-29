@@ -3,6 +3,13 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.24 — 28/11/2026 · Operador logístico: la ruta de destino se planifica con la ruta de recojo
+- **Ruta de recojo y ruta de destino juntas.** En Operador logístico › Ruta de recojo hay una sección nueva, **Ruta de destino**: lo que se recoge se agrupa por destino (de cualquier cliente) en cuanto llega su guía, antes del recojo, y para cada destino se planifica qué **agencia o transportista** lo lleva, en qué **agencia de embarque** lo dejan los operadores de recojo, a qué **agencia de llegada** va y qué **operador lo recoge allá**. Cada destino repite lo del último despacho, así que solo se ajusta lo que cambia. Lo mismo se puede editar en el Tablero por destino.
+- **No hay almacén, solo traslados.** La ruta de recojo termina en la agencia de embarque: la tarjeta de la ruta y la app del celular dicen dónde dejar la carga, y el botón de Google Maps termina ahí (si la ruta lleva a una sola agencia). La guía consolidada parte de la agencia de embarque y llega a la agencia planificada.
+- Al emitir la guía consolidada solo viajan las guías ya recogidas; las que faltan pasan solas al siguiente despacho a su destino, con la misma ruta de destino.
+- **Seguimiento hasta que lo recojan allá:** la guía queda En trayecto hasta que el operador de destino la recoge en la agencia de llegada (paso del celular «Recojo en la agencia de destino», con foto); de ahí la entrega al cliente o la guarda en custodia en su casa.
+- El operador de destino se elige por destino (ya no guía por guía).
+
 ## v1.117.23 — 28/11/2026 · Operador logístico: destino sin almacén y facturación acumulada
 - **Ya no hay almacén de Go.** Del recojo la guía pasa directo a la agencia o al transportista: se quitó el paso «Ingreso al almacén de Go» del celular y del tablero por destino. La ruta de recojo termina en la base de Go, donde se entrega la carga al transporte.
 - **El destino se planifica desde el recojo.** En Ruta de recojo, debajo de cada parada, se ve a qué destino va cada guía y se elige qué **operador de destino** la recibe. Al cargar la guía se propone solo el operador de su provincia o, si no hay, el de todo su departamento (nueva página **Planificación › Operadores de destino**). Las guías se agrupan por destino y por operador; en el Tablero por destino cada grupo muestra y deja cambiar su operador.

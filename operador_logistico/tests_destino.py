@@ -46,27 +46,53 @@ class DestinoSinAlmacenTest(Base):
                          ['ATENDIDO', 'CONFIRMADO', 'EN_TRAYECTO'])
         self.assertNotIn('INGRESO', srv.PASOS)
 
-    def test_cambiar_operador_desde_el_recojo_reagrupa(self):
+    def transportista(self):
+        from core.models import Tercero
+        return Tercero.objects.create(tipo='PROVEEDOR', tipo_doc='6', numero_doc='20111111119', nombre='Agencia Sur SAC',
+                                      direccion='Av. Carlos Zavala 120, Lima', ubigeo='150101')
+
+    def test_ruta_de_destino_se_planifica_antes_del_recojo(self):
         self.solicitud_con_guias({'numero': 1}, {'numero': 2, 'dest_doc': '20100070971'})
-        self.recoger(1, 2)
-        grupo = Consolidado.objects.get()
-        g2 = GuiaCliente.objects.get(numero='2')
-        srv.cambiar_operador_destino(g2, self.otro, self.admin)
-        g2.refresh_from_db()
-        self.assertNotEqual(g2.consolidado, grupo)
-        self.assertEqual(g2.consolidado.operador_destino, self.otro)
-        self.assertTrue(g2.bitacora.filter(detalle__startswith='Operador de destino').exists())
-        # de vuelta: el grupo nuevo queda vacío y se anula
-        nuevo = g2.consolidado
-        srv.cambiar_operador_destino(g2, self.aqp, self.admin)
-        self.assertEqual(GuiaCliente.objects.get(numero='2').consolidado, grupo)
-        self.assertEqual(Consolidado.objects.get(pk=nuevo.pk).estado, 'ANULADO')
-        # grupo confirmado: el cambio va por el grupo
-        srv.confirmar_grupo(grupo, self.admin)
+        grupo = Consolidado.objects.get()  # el XML ya agrupa por destino, antes del recojo
+        self.assertEqual(set(grupo.guias.values_list('estado__codigo', flat=True)), {'ATENDIDO'})
+        self.assertFalse(grupo.planificado)
+        agencia = self.transportista()
+        srv.planificar_destino(grupo, self.admin, agencia, llegada_ubigeo='040101',
+                               llegada_direccion='Agencia Sur, Av. Parra 300, Arequipa', operador=self.otro)
+        grupo.refresh_from_db()
+        self.assertTrue(grupo.planificado)
+        self.assertEqual((grupo.embarque_direccion, grupo.embarque_ubigeo), ('Av. Carlos Zavala 120, Lima', '150101'))
+        self.assertEqual(set(grupo.guias.values_list('operador_destino', flat=True)), {self.otro.pk})
         with self.assertRaises(srv.ErrorOperador):
-            srv.cambiar_operador_destino(GuiaCliente.objects.get(numero='1'), self.otro, self.admin)
+            srv.planificar_destino(grupo, self.admin, agencia, llegada_ubigeo='0401')
+        # la ruta de recojo termina en la agencia de embarque
+        from . import rutas as rr
+        from .models import SolicitudRecojo
+        sol = SolicitudRecojo.objects.get()
+        detalles = [rr.detalle(sol)]
+        e = rr.entregas(detalles)
+        self.assertEqual((e[0]['agencia'], e[0]['guias'], e[0]['destinos']), (agencia, 2, ['AREQUIPA']))
+        # el despacho parte de la agencia de embarque y solo lleva lo recogido; lo demás pasa al siguiente
+        self.recoger(1)
+        srv.confirmar_grupo(grupo, self.admin)
+        gr = srv.emitir_consolidada(grupo, self.admin)
+        self.assertEqual((gr.partida_direccion, gr.partida_ubigeo), ('Av. Carlos Zavala 120, Lima', '150101'))
+        self.assertEqual(gr.llegada_direccion, 'Agencia Sur, Av. Parra 300, Arequipa')
+        self.assertEqual(list(grupo.guias.values_list('numero', flat=True)), ['1'])
+        g2 = GuiaCliente.objects.get(numero='2')
+        self.assertNotEqual(g2.consolidado, grupo)
+        self.assertEqual(g2.consolidado.estado, 'ARMANDO')
+        self.assertEqual(g2.consolidado.transportista, agencia)  # hereda la ruta de destino
+        self.assertEqual(g2.consolidado.operador_destino, self.otro)
+
+    def test_cambiar_operador_del_grupo(self):
+        self.solicitud_con_guias({'numero': 1}, {'numero': 2, 'dest_doc': '20100070971'})
+        grupo = Consolidado.objects.get()
+        self.assertEqual(grupo.operador_destino, self.aqp)  # propuesto por Operadores de destino
         srv.asignar_operador_destino(grupo, self.otro, self.admin)
         self.assertEqual(set(grupo.guias.values_list('operador_destino', flat=True)), {self.otro.pk})
+        self.assertTrue(GuiaCliente.objects.get(numero='1').bitacora.filter(
+            detalle__startswith='Operador de destino').exists())
 
     def test_llegada_en_custodia_y_luego_reparto(self):
         self.solicitud_con_guias({'numero': 1}, {'numero': 2, 'dest_doc': '20100070971', 'dest_nombre': 'Otro'})
@@ -115,21 +141,25 @@ class DestinoSinAlmacenTest(Base):
 
     def test_pantallas_de_destino(self):
         self.solicitud_con_guias({'numero': 1})
-        self.recoger(1)
         grupo = Consolidado.objects.get()
-        g = GuiaCliente.objects.get()
+        agencia = self.transportista()
         self.client.force_login(self.admin)
-        r = self.client.post(reverse('operador_logistico:planificacion'),
-                             {'accion': 'operador', 'grupo': grupo.pk, 'operador': self.otro.pk})
+        datos = {'accion': 'plan_destino', 'grupo': grupo.pk, 'transportista': agencia.pk, 'embarque_direccion': '',
+                 'embarque_ubigeo': '', 'llegada_direccion': 'Agencia AQP', 'llegada_ubigeo': '040101',
+                 'operador': self.otro.pk}
+        r = self.client.post(reverse('operador_logistico:rutas'), datos)
         self.assertEqual(r.status_code, 302)
-        self.assertEqual(Consolidado.objects.get(pk=grupo.pk).operador_destino, self.otro)
+        grupo.refresh_from_db()
+        self.assertEqual((grupo.transportista, grupo.operador_destino), (agencia, self.otro))
+        r = self.client.post(reverse('operador_logistico:planificacion'), dict(datos, operador=self.aqp.pk))
+        self.assertEqual(Consolidado.objects.get(pk=grupo.pk).operador_destino, self.aqp)
+        r = self.client.get(reverse('operador_logistico:rutas'))
+        self.assertContains(r, 'Ruta de destino')
+        self.assertContains(r, 'Agencia Sur SAC')
+        self.assertContains(self.client.get(reverse('operador_logistico:planificacion')), 'Agencia AQP')
         r = self.client.post(reverse('operador_logistico:operadores_destino'),
                              {'accion': 'guardar', 'departamento': 'la libertad', 'operador': self.otro.pk})
         self.assertTrue(OperadorDestino.objects.filter(departamento='LA LIBERTAD', usuario=self.otro).exists())
-        r = self.client.get(reverse('operador_logistico:operadores_destino'))
-        self.assertContains(r, 'LA LIBERTAD')
-        r = self.client.post(reverse('operador_logistico:rutas'),
-                             {'accion': 'operador_destino', 'guia': g.pk, 'operador': self.aqp.pk})
-        self.assertEqual(GuiaCliente.objects.get().operador_destino, self.aqp)
-        r = self.client.get(reverse('operador_logistico:solicitud', args=[g.solicitud_id]))
-        self.assertContains(r, 'Recibe en destino')
+        g = GuiaCliente.objects.get()
+        self.assertContains(self.client.get(reverse('operador_logistico:solicitud', args=[g.solicitud_id])),
+                            'Recibe en destino')
