@@ -40,8 +40,9 @@
       <div class="input-group input-group-sm"><input type="file" name="archivo" accept=".xml,.pdf" class="form-control" required aria-label="PDF o XML de la guía"><button class="btn btn-outline-primary">Cargar</button></div>
       <div class="form-text">Del PDF se lee su QR (lo que escanea el operador); del XML, sus datos.</div>
     </form>
+    {% include 'operador_logistico/_guia_manual.html' %}
     <form method="post" class="d-flex gap-2">{% csrf_token %}<input type="hidden" name="accion" value="anular"><input name="motivo" class="form-control form-control-sm" placeholder="Motivo de la anulación" aria-label="Motivo de la anulación"><button class="btn btn-sm btn-outline-danger" data-confirmar="¿Anular la solicitud?">Anular</button></form>
-    {% else %}<p class="text-muted mb-0">{% if sol.estado == 'ASIGNADO' %}El operador la atiende escaneando las guías en el almacén del cliente.{% else %}Solicitud cerrada.{% endif %}</p>{% endif %}
+    {% else %}{% if planificar and sol.estado == 'ATENDIDO' %}{% include 'operador_logistico/_guia_manual.html' %}{% endif %}<p class="text-muted mb-0">{% if sol.estado == 'ASIGNADO' %}El operador la atiende escaneando las guías en el almacén del cliente.{% else %}Solicitud cerrada.{% endif %}</p>{% endif %}
     {% if transportistas %}<div class="mt-3"><b>Guía(s) transportista del recojo:</b> {% for t in transportistas %}<a href="{% url 'logistica:detalle' t.pk %}">{{ t.serie }}-{{ t.numero }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
     {% if planificar and por_emitir %}<form method="post" class="mt-3 border-top pt-3">{% csrf_token %}<input type="hidden" name="accion" value="transportista">
       <b>Guía transportista del recojo</b> <span class="text-muted">({{ por_emitir|length }} guía(s) recogida(s) sin ella; una por punto de llegada)</span>

@@ -564,7 +564,7 @@ def puede_quitarse(guia):
 
 def destinos_de(solicitud):
     """Los destinos de la solicitud, para escanear destino por destino: [{clave, nombre, entregas, productos, bultos,
-    total, recogidas, faltan, guias, escaneadas}]. v1.117.32: salen de las ENTREGAS del pedido (aún sin guías: las
+    total, recogidas, faltan, guias, escaneadas, llegadas}]. v1.117.32: salen de las ENTREGAS del pedido (aún sin guías: las
     guías entran al escanearlas) y de las guías ya cargadas; guias: las cargadas que faltan escanear; escaneadas: las
     recogidas, con si se pueden quitar."""
     destinos = {}
@@ -572,11 +572,13 @@ def destinos_de(solicitud):
     def destino(clave):
         return destinos.setdefault(clave, {'clave': clave, 'nombre': nombre_destino(clave), 'entregas': [],
                                            'productos': [], 'bultos': 0, 'total': 0, 'recogidas': 0, 'guias': [],
-                                           'escaneadas': []})
+                                           'escaneadas': [], 'llegadas': []})
     for e in solicitud.entregas or []:
         d = destino(clave_ubigeo(e.get('ubigeo')))
         if e.get('direccion') and e['direccion'] not in d['entregas']:
             d['entregas'].append(e['direccion'])
+            if e.get('ubigeo'):  # v1.117.33: para llenar la guía a mano con su punto de llegada
+                d['llegadas'].append({'direccion': e['direccion'], 'ubigeo': e['ubigeo']})
         if e.get('producto') and e['producto'] not in d['productos']:
             d['productos'].append(e['producto'])
         d['bultos'] += e.get('bultos') or 0
@@ -663,6 +665,170 @@ def quitar_guia(guia, usuario=None, origen='PANTALLA'):
     return sol, numero
 
 
+# ---------------------------------------------------------------- v1.117.33: guía llenada a mano
+def _llegada_de(solicitud, destino, ubigeo='', direccion=''):
+    """Punto de llegada de la guía llenada a mano: el ubigeo y la dirección escritos o, sin ubigeo, la ENTREGA del
+    pedido en ese destino (la de esa dirección, o la única)."""
+    ubigeo, direccion = re.sub(r'\D', '', ubigeo or ''), ' '.join((direccion or '').split())
+    if not ubigeo:
+        entregas = [e for e in solicitud.entregas or [] if e.get('ubigeo')
+                    and (not destino or clave_ubigeo(e['ubigeo']) == destino)]
+        elegida = next((e for e in entregas if direccion and e.get('direccion') == direccion), None) \
+            or (entregas[0] if len(entregas) == 1 else None)
+        if elegida is not None:
+            ubigeo, direccion = elegida['ubigeo'], direccion or elegida.get('direccion', '')
+    return ubigeo, direccion
+
+
+def _numero_guia(serie, numero):
+    """('T003', '15108') a partir de lo que se escribió (también «T003-00015108» en la serie)."""
+    serie = re.sub(r'\s', '', serie or '').upper()
+    numero = re.sub(r'\s', '', numero or '')
+    if '-' in serie and not numero:
+        serie, _, numero = serie.partition('-')
+    if not re.fullmatch(r'[A-Z0-9]{4}', serie):
+        raise ErrorOperador('La serie de la guía son 4 letras o números (por ejemplo T003 o EG01).')
+    if not numero.isdigit() or not 0 < int(numero) < 10 ** 8:
+        raise ErrorOperador('El número de la guía son solo dígitos, hasta 8 (por ejemplo 15108).')
+    return serie, str(int(numero))
+
+
+def _fecha_guia(valor):
+    if not valor:
+        return None
+    if isinstance(valor, date):
+        return valor
+    try:
+        return date.fromisoformat(str(valor)[:10])
+    except ValueError:
+        return _fecha_texto(str(valor))
+
+
+def _reubicar(guia):
+    """Con su destino ya conocido, la guía sale del despacho en armado de otro departamento."""
+    if guia.consolidado_id and guia.consolidado.abierto and guia.consolidado.departamento != guia.departamento:
+        anterior = guia.consolidado
+        guia.consolidado = None
+        guia.save(update_fields=['consolidado'])
+        _anular_si_vacio(anterior)
+
+
+def _marcar_recogida(guia, solicitud, usuario, origen, detalle, latitud=None, longitud=None, ahora=None):
+    """La guía queda recogida en el almacén del cliente (Confirmada, con hora y GPS)."""
+    guia.solicitud = solicitud
+    guia.recogida_en, guia.recogida_por = ahora, _usuario(usuario)
+    guia.recojo_latitud, guia.recojo_longitud = _coord(latitud), _coord(longitud)
+    guia.save(update_fields=['solicitud', 'recogida_en', 'recogida_por', 'recojo_latitud', 'recojo_longitud'])
+    cambiar_estado(guia, 'CONFIRMADO', usuario, origen, detalle, latitud, longitud, ahora)
+    asignar_grupo(guia)
+
+
+@transaction.atomic
+def registrar_guia_manual(usuario, solicitud, serie='', numero='', bultos=None, peso=None, destino=None,
+                          emisor_ruc='', llegada_ubigeo='', llegada_direccion='', destinatario_doc='',
+                          destinatario_nombre='', fecha_emision=None, latitud=None, longitud=None, ahora=None,
+                          celular=False):
+    """v1.117.33: la guía que no se puede escanear (sin QR, QR dañado o ilegible) se llena a mano con lo relevante de la
+    guía impresa: serie y número, RUC del remitente (si no es el cliente), punto de llegada (la ENTREGA del pedido en
+    el destino elegido u otra dirección con su ubigeo), bultos y peso; el destinatario y la fecha, si se leen. Entra a
+    la solicitud con sus datos completos, como una escaneada.
+    En el celular (celular=True) el operador la tiene en la mano: queda recogida (Confirmada) en el destino elegido.
+    En el ERP queda por recoger si la solicitud sigue abierta, o recogida si ya se atendió.
+    Si la guía ya estaba sin datos (escaneada cuando SUNAT no respondió), la completa. Devuelve (guía, creada)."""
+    from decimal import InvalidOperation
+    ahora = ahora or timezone.now()
+    if solicitud is None:
+        raise ErrorOperador('Elija la solicitud de recojo.')
+    sol = _solicitud_elegida(solicitud) if celular else \
+        SolicitudRecojo.objects.select_related('cliente').get(pk=solicitud.pk)
+    if sol.estado == 'ANULADA':
+        raise ErrorOperador(f'La solicitud {sol.numero} está anulada.')
+    serie, numero = _numero_guia(serie, numero)
+    ruc = re.sub(r'\D', '', emisor_ruc or '') or sol.cliente.numero_doc
+    if len(ruc) != 11:
+        raise ErrorOperador('El RUC del remitente son 11 dígitos (déjelo vacío si la guía es del cliente).')
+    try:
+        bultos = int(str(bultos or 0).strip() or 0)
+        peso = Decimal(str(peso or '0').strip().replace(',', '.') or '0')
+    except (ValueError, InvalidOperation):
+        raise ErrorOperador('Revise los bultos y el peso: solo números.')
+    if bultos <= 0 or peso <= 0:
+        raise ErrorOperador('Indique los bultos y el peso (kg) que dice la guía.')
+    guia = GuiaCliente.objects.select_for_update().select_related('estado', 'solicitud') \
+        .filter(emisor_ruc=ruc, tipo='09', serie=serie, numero=numero).first()
+    if not destino and guia is not None and guia.departamento:  # ya escaneada en su destino
+        destino = clave_destino(guia)
+    ubigeo, direccion = _llegada_de(sol, destino, llegada_ubigeo, llegada_direccion)
+    if not direccion:
+        raise ErrorOperador('Falta el punto de llegada: elija la entrega del pedido o escriba la dirección a donde va '
+                            'la guía, con su ubigeo.')
+    if not (len(ubigeo) == 6 and ubigeo.isdigit()):
+        raise ErrorOperador('Falta el ubigeo de llegada (6 dígitos, por ejemplo 200101): esa dirección no está en el '
+                            'pedido.')
+    clave = clave_ubigeo(ubigeo)
+    if not clave:
+        raise ErrorOperador(f'El ubigeo {ubigeo} no está en el catálogo del INEI.')
+    if destino and clave != destino:
+        raise _error_destino(f'{serie}-{numero}', nombre_destino(clave), destino)
+    remitente = sol.cliente if ruc == sol.cliente.numero_doc else _tercero_por_ruc(ruc)
+    if sol.estado == 'ASIGNADO':
+        error = _de_otra_solicitud(None, remitente, sol) if remitente is not None else None
+        if error:
+            raise error
+    recogida = celular or sol.estado == 'ATENDIDO'
+    creada = guia is None
+    if guia is not None:
+        if guia.solicitud_id and guia.solicitud_id != sol.pk:
+            raise ErrorOperador(f'La guía {guia.numero_completo} ya está en la solicitud {guia.solicitud.numero}.')
+        if recogida and _posicion(guia.estado.codigo) >= _posicion('CONFIRMADO'):
+            raise _ya_recogida(guia)
+        if guia.datos_completos and not recogida:
+            raise ErrorOperador(f'La guía {guia.numero_completo} ya está en la solicitud con sus datos.')
+        if guia.datos_completos:
+            _validar_destino(guia, sol, destino)
+    else:
+        guia = GuiaCliente(cliente=sol.cliente, solicitud=sol, emisor_ruc=ruc, tipo='09', serie=serie, numero=numero,
+                           origen_datos='MANUAL', datos_completos=False)
+    if not guia.datos_completos:
+        guia.emisor_nombre = guia.emisor_nombre or (remitente.nombre[:200] if remitente is not None else '')
+        guia.fecha_emision = _fecha_guia(fecha_emision) or guia.fecha_emision
+        guia.partida_ubigeo = guia.partida_ubigeo or sol.almacen_ubigeo
+        guia.partida_direccion = guia.partida_direccion or sol.almacen[:250]
+        guia.llegada_ubigeo, guia.llegada_direccion = ubigeo, direccion[:250]
+        doc = re.sub(r'\D', '', destinatario_doc or '')[:15]
+        if doc:
+            guia.destinatario_doc, guia.destinatario_tipo_doc = doc, '6' if len(doc) == 11 else '1'
+        guia.destinatario_nombre = ' '.join((destinatario_nombre or '').split())[:200] or guia.destinatario_nombre
+        guia.bultos, guia.peso, guia.unidad_peso = bultos, peso, 'KGM'
+        guia.departamento = guia.provincia = ''
+        guia.poner_destino()
+        guia.datos_completos = True
+        if guia.origen_datos in ('QR', 'LISTA'):
+            guia.origen_datos = 'MANUAL'
+        _proponer_operador(guia)
+        en_pedido = next((e for e in sol.entregas or [] if e.get('direccion') == direccion), None)
+        if en_pedido is not None and not guia.entrega_direccion:
+            guia.entrega_direccion = direccion[:250]
+        guia.solicitud = guia.solicitud or sol
+        donde = 'en el celular' if celular else 'en la solicitud'
+        if creada:
+            cambiar_estado(guia, EstadoLogistico.el_inicial().codigo, usuario, 'PANTALLA',
+                           f'Guía llenada a mano {donde} (solicitud {sol.numero})', latitud, longitud, ahora)
+        else:
+            guia.save()
+            BitacoraEstado.objects.create(guia=guia, de=guia.estado.nombre, a=guia.estado.nombre, estado=guia.estado,
+                                          usuario=_usuario(usuario), origen='PANTALLA',
+                                          detalle=f'Datos llenados a mano {donde}: llegada a {guia.destino}')
+            _reubicar(guia)
+        asignar_grupo(guia)
+        _a_cotizacion(guia)
+    _poner_entrega(guia, sol, destino)
+    if recogida:
+        _marcar_recogida(guia, sol, usuario, 'PANTALLA', 'Recojo en el almacén del cliente (guía llenada a mano)'
+                         if celular else 'Guía llenada a mano después del recojo', latitud, longitud, ahora)
+    return guia, creada
+
+
 @transaction.atomic
 def registrar_recojo(usuario, qr='', guia_id=None, latitud=None, longitud=None, ahora=None, solicitud=None,
                      destino=None):
@@ -703,12 +869,7 @@ def registrar_recojo(usuario, qr='', guia_id=None, latitud=None, longitud=None, 
     _validar_destino(guia, elegida, destino)
     _poner_entrega(guia, elegida, destino)
     solicitud = guia.solicitud if guia.solicitud_id else (elegida or _solicitud_para(guia, usuario))
-    guia.solicitud = solicitud
-    guia.recogida_en, guia.recogida_por = ahora, _usuario(usuario)
-    guia.recojo_latitud, guia.recojo_longitud = _coord(latitud), _coord(longitud)
-    guia.save(update_fields=['solicitud', 'recogida_en', 'recogida_por', 'recojo_latitud', 'recojo_longitud'])
-    cambiar_estado(guia, 'CONFIRMADO', usuario, origen, 'Recojo en el almacén del cliente', latitud, longitud, ahora)
-    asignar_grupo(guia)
+    _marcar_recogida(guia, solicitud, usuario, origen, 'Recojo en el almacén del cliente', latitud, longitud, ahora)
     if elegida is None and solicitud is not None and solicitud.estado == 'ASIGNADO' and not faltan_recoger(solicitud):
         _cerrar_solicitud(solicitud, usuario, origen, f'Recojo completo: última guía {guia.numero_completo}',
                           latitud, longitud, ahora)

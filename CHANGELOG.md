@@ -3,6 +3,11 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.33 — 30/11/2026 · Operador logístico: llenar a mano la guía que no se puede escanear
+- **Celular:** al escanear un destino, nuevo botón «Llenar la guía a mano» (si la guía no tiene código o no se lee). Pide lo relevante de la guía impresa: serie y número, punto de llegada (la entrega del pedido en ese destino u «Otra dirección…» con su ubigeo), bultos y peso; en «Más datos», el RUC del remitente (vacío si es el cliente), el destinatario y la fecha de emisión. La guía entra a la solicitud en ese destino, recogida (Confirmada) y con sus datos completos, como una escaneada. Sin señal se guarda en el teléfono y se envía al volver la conexión.
+- **ERP:** en la solicitud, «Llenar una guía a mano» con los mismos datos. Si la solicitud sigue abierta, la guía queda por recoger (el operador la elige de la lista); si ya se atendió, queda recogida.
+- Valida la serie (4 letras o números), el número, el RUC, los bultos y el peso, y que la llegada sea del destino elegido (rojo si va a otro). Si la guía ya se había escaneado sin datos (SUNAT no respondió), la completa en vez de duplicarla. Todo queda en la bitácora y en la cotización en borrador.
+
 ## v1.117.32 — 30/11/2026 · Operador logístico: el pedido ya no lleva guías; tipo de producto y quitar guías
 - **El pedido ya no lleva guías ni adjuntos.** Formato: RECOJO y, por cada destino, ENTREGA, **PRODUCTO** (tipo de producto) y **CANTIDAD** (bultos); CONTACTO y FECHA opcionales. La plantilla Excel pasa a una fila por destino (Tipo de producto y Cantidad; sin columna de guía). GUIAS y los adjuntos se siguen aceptando si vienen, pero no se exigen ni dejan la solicitud observada.
 - **Las guías entran al escanearlas.** En el celular, tras elegir la solicitud se elige el destino del pedido (con su producto y bultos); la guía escaneada entra a esa solicitud y a ese destino. Si sus datos dicen que va a otro destino, sale en rojo. SUNAT se consulta con espera corta (10 s) y sin repetir la espera al confirmar; si no responde, la guía queda con «datos pendientes» y se completa cargando su PDF o XML en la solicitud (el PDF reconoce la guía escaneada por su QR y le pone su serie y número).

@@ -218,6 +218,7 @@
     var n = escaneadas().length;
     $('ver-escaneadas').classList.toggle('oculto', !recojo || !n);
     $('ver-escaneadas').textContent = 'Guías escaneadas (' + n + ')';
+    $('ir-manual').classList.toggle('oculto', estado.paso !== 'RECOJO' || !estado.sol || estado.fin);
     var varios = !!(recojo && recojo.destinos && recojo.destinos.length > 1);
     document.querySelectorAll('.cambiar-destino').forEach(function (b) { b.classList.toggle('oculto', !varios); });
     $('a-solicitudes').classList.toggle('oculto', estado.paso !== 'RECOJO' || estado.fin);
@@ -352,6 +353,95 @@
       cont.appendChild(b);
     });
     ir('p-lista');
+  });
+
+  // ---------------------------------------------------------------- v1.117.33: la guía que no se puede escanear
+  // se llena a mano con lo que dice la guía impresa; entra a la solicitud en el destino elegido, ya recogida
+  function llegadasManual() {
+    var ds = estado.dest ? [estado.dest] : (estado.sol.destinos || []);
+    return ds.reduce(function (a, d) { return a.concat(d.llegadas || []); }, []);
+  }
+  function pintarLlegadasManual() {
+    var cont = $('m-llegadas'); cont.innerHTML = '';
+    var lista = llegadasManual();
+    $('m-otra').classList.toggle('oculto', lista.length > 0);
+    if (!lista.length) return;
+    var l = document.createElement('label'); l.htmlFor = 'm-llegada'; l.textContent = 'Punto de llegada';
+    var sel = document.createElement('select'); sel.id = 'm-llegada'; sel.className = 'campo';
+    lista.forEach(function (x, i) {
+      var o = document.createElement('option'); o.value = String(i); o.textContent = x.direccion; sel.appendChild(o);
+    });
+    var otra = document.createElement('option'); otra.value = 'otra'; otra.textContent = 'Otra dirección…'; sel.appendChild(otra);
+    sel.addEventListener('change', function () { $('m-otra').classList.toggle('oculto', sel.value !== 'otra'); });
+    cont.appendChild(l); cont.appendChild(sel);
+  }
+  function avisoManual(clase, texto) {
+    var r = $('resultado-manual');
+    r.className = 'resultado ' + clase; r.textContent = texto;
+    window.scrollTo(0, 0);
+  }
+  $('ir-manual').addEventListener('click', function () {
+    detenerCamara();
+    $('form-manual').reset();
+    $('form-manual').querySelectorAll('.campo').forEach(function (c) { c.classList.remove('error'); });
+    $('resultado-manual').className = 'resultado oculto';
+    var d = estado.dest;
+    $('manual-dest').classList.toggle('oculto', !d);
+    if (d) $('manual-dest').textContent = estado.sol.numero + ' · Destino: ' + d.nombre;
+    pintarLlegadasManual();
+    ir('p-manual');
+    setTimeout(function () { try { $('m-serie').focus(); } catch (e) {} }, 300);
+  });
+  function datosManual() {
+    var v = function (id) { return $(id).value.trim(); };
+    var m = { serie: v('m-serie').toUpperCase(), numero: v('m-numero').replace(/\D/g, ''), bultos: v('m-bultos'),
+      peso: v('m-peso').replace(',', '.'), ruc: v('m-ruc').replace(/\D/g, ''), destinatario_doc: v('m-dest-doc').replace(/\D/g, ''),
+      destinatario: v('m-dest-nombre'), fecha: v('m-fecha'), direccion: '', ubigeo: '' };
+    var sel = $('m-llegada'), lista = llegadasManual();
+    if (sel && sel.value !== 'otra') { m.direccion = lista[+sel.value].direccion; m.ubigeo = lista[+sel.value].ubigeo; }
+    else { m.direccion = v('m-direccion'); m.ubigeo = v('m-ubigeo').replace(/\D/g, ''); }
+    var malos = [];
+    if (!/^[A-Z0-9]{4}$/.test(m.serie)) malos.push('m-serie');
+    if (!m.numero) malos.push('m-numero');
+    if (!(+m.bultos > 0)) malos.push('m-bultos');
+    if (!(+m.peso > 0)) malos.push('m-peso');
+    if (m.ruc && m.ruc.length !== 11) malos.push('m-ruc');
+    if (!sel || sel.value === 'otra') {
+      if (!m.direccion) malos.push('m-direccion');
+      if (m.ubigeo.length !== 6) malos.push('m-ubigeo');
+    }
+    $('form-manual').querySelectorAll('.campo').forEach(function (c) { c.classList.toggle('error', malos.indexOf(c.id) >= 0); });
+    return malos.length ? null : m;
+  }
+  $('form-manual').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var m = datosManual();
+    if (!m) { mal(); avisoManual('mal', 'Revise lo marcado en rojo: serie (4 letras o números), número, bultos, peso y punto de llegada.'); return; }
+    var registro = {
+      id_local: String(Date.now()) + Math.random().toString(16).slice(2, 8), paso: 'RECOJO', qr: '', id: '',
+      latitud: estado.gps ? estado.gps.lat : '', longitud: estado.gps ? estado.gps.lng : '',
+      cuando: new Date().toISOString(), foto: null, titulo: 'Guía ' + m.serie + '-' + m.numero + ' (a mano)',
+      solicitud: String(estado.sol.solicitud), grupo_destino: estado.dest ? estado.dest.clave : '',
+      manual: JSON.stringify(m)
+    };
+    var boton = $('m-guardar'); boton.disabled = true; boton.textContent = 'Guardando…';
+    var listo = function () { boton.disabled = false; boton.textContent = 'Guardar la guía'; };
+    enviar(registro).then(function (j) {
+      listo();
+      if ('recojo' in j) pintarTerminar(j.recojo);
+      if (!j.ok) { mal(); avisoManual('mal', j.mensaje); return; }
+      bien(); mostrar('ok', '✓', 'Listo', j.mensaje);
+      $('confirmar').classList.add('oculto'); $('otra-vez').classList.remove('oculto'); despues(true); ir('p-resultado');
+    }).catch(function (e) {
+      if (e.message === 'sesion') { listo(); mal(); avisoManual('mal', 'Inicie sesión nuevamente.'); return; }
+      encolar(registro).then(function () {
+        listo(); bien();
+        mostrar('amb', '✓', 'Guardado en el teléfono', registro.titulo + ': se enviará solo cuando vuelva la señal.');
+        estado.sol.recogidas = (estado.sol.recogidas || 0) + 1;
+        if (estado.dest) estado.dest.recogidas = (estado.dest.recogidas || 0) + 1;
+        $('confirmar').classList.add('oculto'); $('otra-vez').classList.remove('oculto'); despues(true); pintarRed(); ir('p-resultado');
+      });
+    });
   });
 
   // ---------------------------------------------------------------- cámara y QR
@@ -589,7 +679,7 @@
 
   function formulario(r) {
     var f = new FormData();
-    ['id_local', 'paso', 'qr', 'id', 'dni', 'firma', 'latitud', 'longitud', 'cuando', 'destino', 'numero', 'solicitud', 'grupo_destino'].forEach(function (k) { f.append(k, r[k] || ''); });
+    ['id_local', 'paso', 'qr', 'id', 'dni', 'firma', 'latitud', 'longitud', 'cuando', 'destino', 'numero', 'solicitud', 'grupo_destino', 'manual'].forEach(function (k) { f.append(k, r[k] || ''); });
     if (r.foto) f.append('foto', r.foto, 'foto.jpg');
     return f;
   }

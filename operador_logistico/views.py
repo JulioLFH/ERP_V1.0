@@ -128,6 +128,23 @@ def solicitud(request, pk):
                     raise srv.ErrorOperador('Esa guía ya no está en la solicitud.')
                 _, numero = srv.quitar_guia(guia, request.user)
                 messages.success(request, f'Guía {numero} quitada de la solicitud {sol.numero}.')
+            elif accion == 'guia_manual':  # v1.117.33: guía que no se puede escanear, con los datos de la impresa
+                if not puede(request.user, 'operador_logistico.planificar'):
+                    raise PermissionDenied
+                P = request.POST
+                entrega = P.get('entrega', '')
+                if entrega.isdigit() and int(entrega) < len(sol.entregas or []):
+                    e = sol.entregas[int(entrega)]
+                    ubigeo, direccion = e.get('ubigeo', ''), e.get('direccion', '')
+                else:
+                    ubigeo, direccion = P.get('llegada_ubigeo', ''), P.get('llegada_direccion', '')
+                guia, creada = srv.registrar_guia_manual(
+                    request.user, sol, P.get('serie', ''), P.get('numero', ''), P.get('bultos'), P.get('peso'),
+                    None, P.get('emisor_ruc', ''), ubigeo, direccion, P.get('destinatario_doc', ''),
+                    P.get('destinatario_nombre', ''), P.get('fecha_emision', ''))
+                messages.success(request, f'Guía {guia.numero_completo} {"registrada" if creada else "completada"} '
+                                          f'a mano · {guia.destino}' + (' · recogida' if guia.recogida_en else
+                                                                       ' · por recoger') + '.')
             elif accion == 'transportista':  # v1.117.31: guía transportista (31) del recojo
                 if not puede(request.user, 'operador_logistico.planificar'):
                     raise PermissionDenied

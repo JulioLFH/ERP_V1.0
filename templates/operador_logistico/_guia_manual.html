@@ -1,0 +1,19 @@
+{# v1.117.33: la guía que no se puede escanear (sin QR o ilegible) se llena a mano con lo que dice la guía impresa #}
+<details class="mb-3"{% if abrir_manual %} open{% endif %}><summary class="form-label mb-1">Llenar una guía a mano</summary>
+<form method="post" class="border rounded p-2 mt-1">{% csrf_token %}<input type="hidden" name="accion" value="guia_manual">
+  <div class="row g-1">
+    <div class="col-4"><label class="form-label mb-0" for="gm-serie">Serie</label><input id="gm-serie" name="serie" class="form-control form-control-sm" maxlength="4" placeholder="T003" required style="text-transform:uppercase"></div>
+    <div class="col-4"><label class="form-label mb-0" for="gm-numero">Número</label><input id="gm-numero" name="numero" class="form-control form-control-sm" inputmode="numeric" maxlength="8" placeholder="15108" required></div>
+    <div class="col-4"><label class="form-label mb-0" for="gm-fecha">Emisión</label><input id="gm-fecha" name="fecha_emision" type="date" class="form-control form-control-sm"></div>
+    <div class="col-12"><label class="form-label mb-0" for="gm-entrega">Punto de llegada</label><select id="gm-entrega" name="entrega" class="form-select form-select-sm">{% for e in sol.entregas %}{% if e.ubigeo %}<option value="{{ forloop.counter0 }}">{{ e.direccion|truncatechars:70 }}</option>{% endif %}{% endfor %}<option value="otra">Otra dirección (escríbala abajo)</option></select></div>
+    <div class="col-8"><input name="llegada_direccion" class="form-control form-control-sm" maxlength="250" placeholder="Otra dirección de llegada" aria-label="Otra dirección de llegada"></div>
+    <div class="col-4"><input name="llegada_ubigeo" class="form-control form-control-sm" inputmode="numeric" maxlength="6" placeholder="Ubigeo" aria-label="Ubigeo de la otra dirección"></div>
+    <div class="col-3"><label class="form-label mb-0" for="gm-bultos">Bultos</label><input id="gm-bultos" name="bultos" type="number" min="1" class="form-control form-control-sm" required></div>
+    <div class="col-3"><label class="form-label mb-0" for="gm-peso">Peso (kg)</label><input id="gm-peso" name="peso" type="number" min="0.001" step="0.001" class="form-control form-control-sm" required></div>
+    <div class="col-6"><label class="form-label mb-0" for="gm-ruc">RUC del remitente</label><input id="gm-ruc" name="emisor_ruc" class="form-control form-control-sm" inputmode="numeric" maxlength="11" placeholder="{{ sol.cliente.numero_doc }}"></div>
+    <div class="col-5"><label class="form-label mb-0" for="gm-ddoc">RUC/DNI destinatario</label><input id="gm-ddoc" name="destinatario_doc" class="form-control form-control-sm" inputmode="numeric" maxlength="11"></div>
+    <div class="col-7"><label class="form-label mb-0" for="gm-dnom">Destinatario</label><input id="gm-dnom" name="destinatario_nombre" class="form-control form-control-sm" maxlength="200"></div>
+  </div>
+  <div class="form-text">Para la guía sin código o que no se lee. {% if sol.estado == 'ASIGNADO' %}Queda por recoger: el operador la elige de la lista en el celular.{% else %}La solicitud ya se recogió: la guía queda recogida.{% endif %} Si ya estaba escaneada sin datos, se completa.</div>
+  <button class="btn btn-sm btn-outline-primary mt-1">Guardar la guía</button>
+</form></details>

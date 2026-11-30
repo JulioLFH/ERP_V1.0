@@ -1,5 +1,5 @@
 """App del operador en el celular: una acción por pantalla («Escanear» y luego «Confirmar»), letra grande, nada que
-digitar (salvo el DNI de quien recibe), verde con sonido si está bien y rojo con el motivo si no, y sin señal guarda
+digitar (salvo el DNI de quien recibe y la guía que no se puede escanear, v1.117.33), verde con sonido si está bien y rojo con el motivo si no, y sin señal guarda
 todo en el teléfono y lo envía al volver la conexión."""
 from datetime import datetime
 
@@ -123,6 +123,8 @@ def registrar(request):
         raise PermissionDenied
     P = request.POST
     sol = _solicitud(P)
+    if P.get('manual'):
+        return _guia_manual(request, P, sol)
     try:
         mensaje = srv.registrar(request.user, P.get('paso', ''), P.get('qr', ''), _ident(request),
                                 request.FILES.get('foto'), P.get('dni', ''), P.get('firma', ''), P.get('latitud'),
@@ -136,6 +138,30 @@ def registrar(request):
         return _json({'ok': False, 'mensaje': str(exc), 'id_local': P.get('id_local')})
     return _json({'ok': True, 'mensaje': mensaje, 'id_local': P.get('id_local'),
                   **_recojo(request.user, P.get('paso', ''), _fresca(sol))})
+
+
+def _guia_manual(request, P, sol):
+    """v1.117.33: la guía que no se puede escanear, llenada a mano en el celular (también desde la cola sin señal)."""
+    import json
+    try:
+        m = json.loads(P.get('manual') or '{}')
+        if not isinstance(m, dict):
+            raise ValueError
+    except ValueError:
+        return _json({'ok': False, 'mensaje': 'No llegaron los datos de la guía.', 'id_local': P.get('id_local')})
+    try:
+        guia, _ = srv.registrar_guia_manual(
+            request.user, sol, m.get('serie', ''), m.get('numero', ''), m.get('bultos'), m.get('peso'), _destino(P),
+            m.get('ruc', ''), m.get('ubigeo', ''), m.get('direccion', ''), m.get('destinatario_doc', ''),
+            m.get('destinatario', ''), m.get('fecha', ''), P.get('latitud'), P.get('longitud'),
+            _cuando(P.get('cuando')), celular=True)
+    except srv.ErrorOperador as exc:
+        return _json({'ok': exc.repetida, 'repetida': exc.repetida, 'mensaje': str(exc), 'id_local': P.get('id_local'),
+                      **_recojo(request.user, 'RECOJO', _fresca(sol))})
+    sol = _fresca(sol)
+    return _json({'ok': True, 'mensaje': f'Recogida: guía {guia.numero_completo} (llenada a mano) · '
+                                         f'{srv.texto_avance(sol)}', 'id_local': P.get('id_local'),
+                  **_recojo(request.user, 'RECOJO', sol)})
 
 
 def _fresca(sol):

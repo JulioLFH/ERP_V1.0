@@ -55,6 +55,13 @@ a.grande{text-decoration:none}
 .fila-guia small{display:block;font-size:18px;color:var(--m);font-weight:500}
 .fila-guia button{flex:none;border:3px solid var(--mal);background:#fff;color:var(--mal);border-radius:12px;padding:12px 16px;font-size:20px;font-weight:800;cursor:pointer}
 .fila-guia button.seguro{background:var(--mal);color:#fff}
+.campo{width:100%;font-size:26px;padding:12px;border:3px solid var(--b);border-radius:12px;margin-bottom:12px;background:#fff;color:var(--t)}
+select.campo{font-size:22px}
+.campo.error{border-color:var(--mal);background:#ffe9e9}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+details.mas{margin:6px 0 18px;font-size:20px}
+details.mas summary{cursor:pointer;color:var(--c);text-decoration:underline;padding:10px 0}
+label small{font-weight:500;font-size:17px;color:var(--m)}
 </style>
 </head><body>
 <header><b id="cabecera">Operador logístico</b><span id="red">En línea</span></header>
@@ -103,6 +110,7 @@ a.grande{text-decoration:none}
     <button class="grande sec oculto" id="detener" type="button">Cerrar la cámara</button>
     <input type="file" id="foto-qr" accept="image/*" capture="environment" class="oculto">
     <button class="enlace" id="ver-lista" type="button">¿No se lee el código? Elegir de la lista</button>
+    <button class="grande sec oculto" id="ir-manual" type="button">Llenar la guía a mano<small>si la guía no tiene código o no se lee</small></button>
     <button class="grande sec oculto" id="ver-escaneadas" type="button"></button>
     <button class="grande sec oculto cambiar-destino" type="button">Cambiar de destino</button>
     <button class="grande verde oculto terminar-recojo" type="button"></button>
@@ -114,6 +122,42 @@ a.grande{text-decoration:none}
   <section class="pantalla" id="p-lista">
     <h1>Elija de la lista</h1>
     <div id="lista"></div>
+    <button class="enlace" data-ir="p-escanear" type="button">‹ Volver a escanear</button>
+  </section>
+
+  <!-- 3m. v1.117.33: la guía que no se puede escanear se llena a mano con lo que dice la guía impresa -->
+  <section class="pantalla" id="p-manual">
+    <h1>Llenar la guía a mano</h1>
+    <p class="destino oculto" id="manual-dest"></p>
+    <div id="resultado-manual" class="resultado oculto"></div>
+    <form id="form-manual" novalidate>
+      <div class="dos">
+        <div><label for="m-serie">Serie</label><input id="m-serie" class="campo" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="T003" required></div>
+        <div><label for="m-numero">Número</label><input id="m-numero" class="campo" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="15108" required></div>
+      </div>
+      <div id="m-llegadas"></div>
+      <div id="m-otra" class="oculto">
+        <label for="m-direccion">Punto de llegada (dirección)</label>
+        <input id="m-direccion" class="campo" maxlength="250" autocomplete="off">
+        <label for="m-ubigeo">Ubigeo de llegada</label>
+        <input id="m-ubigeo" class="campo" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="200101">
+      </div>
+      <div class="dos">
+        <div><label for="m-bultos">Bultos</label><input id="m-bultos" class="campo" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" required></div>
+        <div><label for="m-peso">Peso (kg)</label><input id="m-peso" class="campo" inputmode="decimal" maxlength="10" autocomplete="off" required></div>
+      </div>
+      <details class="mas"><summary>Más datos de la guía (si se leen)</summary>
+        <label for="m-ruc">RUC del remitente <small>(vacío si es el cliente)</small></label>
+        <input id="m-ruc" class="campo" inputmode="numeric" pattern="[0-9]*" maxlength="11" autocomplete="off">
+        <label for="m-dest-doc">RUC o DNI del destinatario</label>
+        <input id="m-dest-doc" class="campo" inputmode="numeric" pattern="[0-9]*" maxlength="11" autocomplete="off">
+        <label for="m-dest-nombre">Destinatario</label>
+        <input id="m-dest-nombre" class="campo" maxlength="200" autocomplete="off">
+        <label for="m-fecha">Fecha de emisión</label>
+        <input id="m-fecha" class="campo" type="date">
+      </details>
+      <button class="grande verde" id="m-guardar" type="submit">Guardar la guía</button>
+    </form>
     <button class="enlace" data-ir="p-escanear" type="button">‹ Volver a escanear</button>
   </section>
 

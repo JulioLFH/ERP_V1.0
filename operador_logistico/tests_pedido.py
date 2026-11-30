@@ -477,3 +477,108 @@ class PantallasPedidoTest(Base):
         self.assertContains(r, 'Guía EG05-7 cargada')
         g = GuiaCliente.objects.get(serie='EG05')
         self.assertEqual((g.qr_texto, g.solicitud, g.origen_datos), (URL_A, sol, 'PDF'))
+
+
+@patch('operador_logistico.lector_qr.obtener_datos_de_enlace',
+       side_effect=AssertionError('la guía llenada a mano no consulta SUNAT'))
+class GuiaManualTest(Base):
+    """v1.117.33: la guía que no se puede escanear se llena a mano (celular y ERP) con los datos de la guía impresa."""
+    def setUp(self):
+        super().setUp()
+        procesar_correo(correo('Despachos@Cliente.pe', 'Pedido', SIN_GUIAS, []))
+        self.sol = SolicitudRecojo.objects.get()
+        self.arequipa, self.tacna = 'AREQUIPA|AREQUIPA', 'TACNA|TACNA'
+
+    def manual(self, **kw):
+        datos = {'serie': 'T003', 'numero': '00015108', 'bultos': '3', 'peso': '12,5', 'destino': self.arequipa}
+        datos.update(kw)
+        return srv.registrar_guia_manual(self.admin, self.sol, celular=True, **datos)
+
+    def test_en_el_celular_queda_recogida_en_su_destino(self, _):
+        g, creada = self.manual(destinatario_doc='20100100100', destinatario_nombre='Tienda  Arequipa',
+                                fecha_emision='2026-11-29')
+        self.assertTrue(creada)
+        g.refresh_from_db()
+        self.assertEqual((g.numero_completo, g.emisor_ruc, g.origen_datos, g.estado.codigo, g.solicitud),
+                         ('T003-15108', RUC_CLIENTE, 'MANUAL', 'CONFIRMADO', self.sol))
+        self.assertTrue(g.datos_completos)
+        self.assertEqual((g.departamento, g.llegada_ubigeo, g.bultos, str(g.peso)), ('AREQUIPA', '040101', 3, '12.500'))
+        self.assertTrue(g.llegada_direccion.startswith('Av. Ejército 100'))
+        self.assertTrue(g.entrega_direccion.startswith('Av. Ejército 100'))
+        self.assertEqual((g.destinatario_tipo_doc, g.destinatario_nombre), ('6', 'Tienda Arequipa'))
+        self.assertEqual((g.partida_direccion, g.fecha_emision.isoformat()), (self.sol.almacen, '2026-11-29'))
+        d = srv.avance_recojo(self.sol)['destinos'][0]
+        self.assertEqual((d['clave'], d['recogidas'], d['llegadas'][0]['ubigeo']), (self.arequipa, 1, '040101'))
+        self.assertEqual(srv.producto_de(self.sol, g), 'MOCHILAS')
+        with self.assertRaisesMessage(srv.ErrorOperador, 'ya fue recogida'):
+            self.manual()
+
+    def test_valida_lo_que_se_escribe(self, _):
+        for kw, texto in (({'serie': 'T3'}, 'La serie de la guía son 4'), ({'numero': 'abc'}, 'solo dígitos'),
+                          ({'peso': '0'}, 'bultos y el peso'), ({'bultos': 'x'}, 'solo números'),
+                          ({'emisor_ruc': '123'}, 'RUC del remitente son 11'),
+                          ({'destino': None}, 'Falta el punto de llegada'),
+                          ({'destino': None, 'llegada_direccion': 'Jr. Uno 1'}, 'Falta el ubigeo de llegada'),
+                          ({'llegada_ubigeo': '999999', 'llegada_direccion': 'X'}, 'no está en el catálogo'),
+                          ({'llegada_ubigeo': '230101', 'llegada_direccion': 'Av. Bolognesi 9'},
+                           'va a TACNA, no a AREQUIPA')):
+            with self.subTest(kw=kw), self.assertRaisesMessage(srv.ErrorOperador, texto):
+                self.manual(**kw)
+        self.assertEqual(GuiaCliente.objects.count(), 0)
+        g, _ = self.manual(serie='eg01-77', numero='', destino=self.tacna)  # serie y número juntos
+        self.assertEqual((g.numero_completo, g.departamento), ('EG01-77', 'TACNA'))
+
+    def test_otra_direccion_con_su_ubigeo(self, _):
+        g, _ = self.manual(llegada_ubigeo='040129', llegada_direccion='Calle Mercaderes 5, Cayma')
+        self.assertEqual((g.departamento, g.llegada_direccion), ('AREQUIPA', 'Calle Mercaderes 5, Cayma'))
+        self.assertTrue(g.entrega_direccion.startswith('Av. Ejército 100'))  # la ENTREGA del pedido en ese destino
+
+    def test_completa_la_escaneada_sin_datos(self, _):
+        g = srv.registrar_recojo(self.admin, f'{RUC_CLIENTE}|09|T003|00015108', solicitud=self.sol,
+                                 destino=self.arequipa)
+        self.assertFalse(g.datos_completos)
+        with self.assertRaisesMessage(srv.ErrorOperador, 'ya fue recogida'):
+            self.manual()
+        g2, creada = srv.registrar_guia_manual(self.admin, self.sol, 'T003', '15108', 3, '12.5')  # desde el ERP
+        self.assertFalse(creada)
+        self.assertEqual(g2.pk, g.pk)
+        g.refresh_from_db()
+        self.assertTrue(g.datos_completos)
+        self.assertEqual((g.origen_datos, g.llegada_ubigeo, g.estado.codigo), ('MANUAL', '040101', 'CONFIRMADO'))
+        self.assertTrue(g.bitacora.filter(detalle__startswith='Datos llenados a mano').exists())
+
+    def test_celular_con_y_sin_senal(self, _):
+        import json
+        self.client.force_login(self.admin)
+        url = reverse('operador_logistico:movil')
+        self.assertContains(self.client.get(url), 'Llenar la guía a mano')
+        datos = {'paso': 'RECOJO', 'solicitud': self.sol.pk, 'grupo_destino': self.tacna, 'id_local': 'x1',
+                 'manual': json.dumps({'serie': 'T003', 'numero': '9', 'bultos': '2', 'peso': '4',
+                                       'direccion': 'Av. Bolognesi 50, Tacna - Tacna - Tacna', 'ubigeo': ''})}
+        j = self.client.post(reverse('operador_logistico:movil_registrar'), datos).json()
+        self.assertTrue(j['ok'], j)
+        self.assertIn('Recogida: guía T003-9 (llenada a mano)', j['mensaje'])
+        self.assertEqual([d['recogidas'] for d in j['recojo']['destinos']], [0, 1])
+        j = self.client.post(reverse('operador_logistico:movil_registrar'), datos).json()  # reenvío de la cola
+        self.assertTrue(j['ok'] and j['repetida'], j)
+        self.assertEqual(GuiaCliente.objects.count(), 1)
+        datos['manual'] = json.dumps({'serie': 'T003', 'numero': '10', 'bultos': '2', 'peso': '0'})
+        j = self.client.post(reverse('operador_logistico:movil_registrar'), datos).json()
+        self.assertFalse(j['ok'])
+        self.assertIn('bultos y el peso', j['mensaje'])
+
+    def test_desde_el_erp(self, _):
+        self.client.force_login(self.admin)
+        url = reverse('operador_logistico:solicitud', args=[self.sol.pk])
+        self.assertContains(self.client.get(url), 'Llenar una guía a mano')
+        r = self.client.post(url, {'accion': 'guia_manual', 'serie': 'T003', 'numero': '21', 'entrega': '1',
+                                   'bultos': '2', 'peso': '3.5'}, follow=True)
+        self.assertContains(r, 'Guía T003-21 registrada a mano · TACNA')
+        self.assertContains(r, 'por recoger')
+        g = GuiaCliente.objects.get(numero='21')
+        self.assertEqual((g.estado.codigo, g.departamento), ('ATENDIDO', 'TACNA'))
+        self.assertEqual(len(srv.pendientes(self.admin, 'RECOJO', self.sol, self.tacna)), 1)  # se elige de la lista
+        r = self.client.post(url, {'accion': 'guia_manual', 'serie': 'T003', 'numero': '22', 'entrega': 'otra',
+                                   'llegada_direccion': 'Jr. Lima 1', 'llegada_ubigeo': '130101', 'bultos': '1',
+                                   'peso': '1'}, follow=True)
+        self.assertContains(r, 'Guía T003-22 registrada a mano · TRUJILLO (LA LIBERTAD)')
