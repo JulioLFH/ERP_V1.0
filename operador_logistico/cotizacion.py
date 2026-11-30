@@ -77,6 +77,12 @@ def completar(cot, sol):
               for i in cot.items.all()}
     guias = list(sol.guias.order_by('serie', 'numero', 'pk'))
     cambio = False
+    numeros = {f'{PREFIJO}{g.numero_completo}' for g in guias}
+    for clave, linea in list(lineas.items()):  # v1.117.34: la de una guía que ya no está (sin precio) sale
+        if clave.startswith(PREFIJO) and clave not in numeros and not linea.precio_unitario:
+            linea.delete()
+            del lineas[clave]
+            cambio = True
     for g in guias:
         texto = descripcion(g)
         linea = lineas.get(f'{PREFIJO}{g.numero_completo}')
@@ -115,6 +121,21 @@ def al_quitar_guia(sol, numero):
     completar(cot, sol)
     cot.calcular_totales()
     cot.save()
+
+
+def al_renombrar(guia, anterior):
+    """v1.117.34: la guía escaneada como «QR-…» (SUNAT no respondió) que luego toma su serie y número reales: su línea
+    de la cotización en borrador pasa al número real (con el precio que ya tenga), sin dejar otra línea."""
+    if not guia.solicitud_id or anterior == guia.numero_completo:
+        return
+    cot = cotizacion_de(guia.solicitud)
+    if not es_borrador(cot):
+        return
+    for i in cot.items.all():
+        if f'{PREFIJO}{anterior}' in i.descripcion.split(' · '):
+            i.descripcion = descripcion(guia)
+            i.save(update_fields=['descripcion'])
+            break
 
 
 def al_cargar_guia(guia):

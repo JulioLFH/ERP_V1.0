@@ -52,6 +52,37 @@ class CotizacionBorradorTest(Base):
         srv.registrar_guia_xml(xml_guia(serie='EG02', numero=77), self.cliente)  # llega su XML: la línea se completa
         self.assertIn('destino AREQUIPA', cot.items.get().descripcion)
 
+    def test_guia_qr_que_toma_su_numero_real_deja_una_sola_linea(self):
+        """v1.117.34: SUNAT no respondió al escanear (la guía quedó «QR-…»); al leerla después toma su serie y número
+        reales y su línea de la cotización pasa a ese número, sin dejar la de «QR-…»."""
+        from unittest.mock import patch
+
+        from . import lector_qr
+        from .tests_qr_sunat import URL, pdf_sunat_columnas
+        sol = whatsapp_entrante({'from': '51987654321', 'type': 'text', 'text': {'body': 'Bultos: 2'}})
+        cot = cotizacion_de(sol)
+        with patch.object(lector_qr, '_descargar', side_effect=TimeoutError('lento')):
+            g = srv.registrar_recojo(self.admin, URL, solicitud=sol)
+        g.refresh_from_db()
+        self.assertEqual(g.serie, 'QR')
+        [linea] = cot.items.all()
+        self.assertIn(f'Guía {g.numero_completo} · datos pendientes', linea.descripcion)
+        linea.precio_unitario = D('80')  # comercial ya le puso precio: se conserva
+        linea.save()
+        with patch.object(lector_qr, '_descargar', return_value=pdf_sunat_columnas('00000903')):
+            self.assertTrue(srv.completar_desde_sunat(g))
+        [linea] = cot.items.all()
+        self.assertTrue(linea.descripcion.startswith('Servicio de transporte de carga · Guía EG07-903 · destino PIURA'))
+        self.assertEqual(linea.precio_unitario, D('80'))
+
+    def test_linea_de_guia_que_ya_no_esta_sale(self):
+        sol = self.correo_con_guias(501, 502)
+        cot = cotizacion_de(sol)
+        type(sol.guias.get(numero='502')).objects.filter(numero='502').update(solicitud=None)
+        srv.registrar_guia_xml(xml_guia(numero=503), self.cliente, sol)  # al cargar otra, la de la 502 sale
+        self.assertEqual(sorted(d.split(' · ')[1] for d in cot.items.values_list('descripcion', flat=True)),
+                         ['Guía EG01-501', 'Guía EG01-503'])
+
     def test_cotizacion_ya_trabajada_no_se_toca(self):
         sol = self.correo_con_guias(301)
         cot = cotizacion_de(sol)

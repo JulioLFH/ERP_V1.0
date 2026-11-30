@@ -98,8 +98,11 @@ def registrar_guia_adjunta(cliente, solicitud, clave, archivos, entrega='', usua
             guia = GuiaCliente.objects.filter(qr_texto=archivos['qr']).first()
             if guia is not None and guia.serie == 'QR' and numero:
                 # v1.117.32: se escaneó sin poder leer SUNAT (quedó con el código del QR): su PDF trae serie y número
+                anterior = guia.numero_completo
                 guia.serie, guia.numero, guia.emisor_ruc = serie, numero, ruc
                 guia.save(update_fields=['serie', 'numero', 'emisor_ruc'])
+                from .cotizacion import al_renombrar
+                al_renombrar(guia, anterior)  # v1.117.34: su línea de la cotización pasa al número real
         datos = archivos.get('datos_pdf')
         if guia is None:
             guia = GuiaCliente(cliente=cliente, solicitud=solicitud, emisor_ruc=ruc, tipo='09', serie=serie,

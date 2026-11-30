@@ -298,6 +298,7 @@ def completar_desde_sunat(guia, usuario=None, datos=None, origen='PANTALLA'):
         return False
     with transaction.atomic():
         guia = GuiaCliente.objects.select_for_update().get(pk=guia.pk)
+        anterior = guia.numero_completo
         if guia.serie == 'QR' and datos.get('serie') and datos.get('numero'):
             ruc = datos.get('emisor_ruc') or guia.emisor_ruc
             otra = GuiaCliente.objects.filter(emisor_ruc=ruc, tipo='09', serie=datos['serie'],
@@ -307,6 +308,8 @@ def completar_desde_sunat(guia, usuario=None, datos=None, origen='PANTALLA'):
         _datos_qr(guia, datos)
         guia.datos_completos = guia.datos_completos or bool(datos.get('completos'))
         guia.save()
+        from .cotizacion import al_renombrar
+        al_renombrar(guia, anterior)  # v1.117.34: la línea «Guía QR-…» pasa al número real
         _guardar_documento_sunat(guia, datos, usuario)
         BitacoraEstado.objects.create(guia=guia, de=guia.estado.nombre, a=guia.estado.nombre, estado=guia.estado,
                                       usuario=_usuario(usuario), origen=origen,

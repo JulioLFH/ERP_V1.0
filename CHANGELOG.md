@@ -3,6 +3,10 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.34 — 30/11/2026 · Operador logístico: una sola línea en la cotización cuando la guía toma su número real
+- Si al escanear SUNAT no respondía, la guía entraba como «QR-…» y su línea iba a la cotización en borrador; al leer después sus datos tomaba su serie y número reales y se agregaba otra línea. Ahora la línea «QR-…» pasa al número real (con el precio que ya tenga), también cuando el número llega con el PDF adjunto.
+- La línea de una guía que ya no está en la solicitud (y sin precio) sale de la cotización en borrador.
+
 ## v1.117.33 — 30/11/2026 · Operador logístico: llenar a mano la guía que no se puede escanear
 - **Celular:** al escanear un destino, nuevo botón «Llenar la guía a mano» (si la guía no tiene código o no se lee). Pide lo relevante de la guía impresa: serie y número, punto de llegada (la entrega del pedido en ese destino u «Otra dirección…» con su ubigeo), bultos y peso; en «Más datos», el RUC del remitente (vacío si es el cliente), el destinatario y la fecha de emisión. La guía entra a la solicitud en ese destino, recogida (Confirmada) y con sus datos completos, como una escaneada. Sin señal se guarda en el teléfono y se envía al volver la conexión.
 - **ERP:** en la solicitud, «Llenar una guía a mano» con los mismos datos. Si la solicitud sigue abierta, la guía queda por recoger (el operador la elige de la lista); si ya se atendió, queda recogida.
