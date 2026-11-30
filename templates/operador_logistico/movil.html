@@ -51,6 +51,10 @@ a.grande{text-decoration:none}
 .item.hecha{opacity:.55;cursor:default}
 .destino{font-size:24px;font-weight:800;background:#e8ecff;border:3px solid var(--c);border-radius:12px;padding:10px 14px;margin:0 0 16px}
 #confirmar:not(.oculto)~.cambiar-destino{display:none!important}
+.fila-guia{display:flex;align-items:center;justify-content:space-between;gap:12px;border:3px solid var(--b);border-radius:14px;padding:14px 16px;margin-bottom:12px;font-size:24px;font-weight:700}
+.fila-guia small{display:block;font-size:18px;color:var(--m);font-weight:500}
+.fila-guia button{flex:none;border:3px solid var(--mal);background:#fff;color:var(--mal);border-radius:12px;padding:12px 16px;font-size:20px;font-weight:800;cursor:pointer}
+.fila-guia button.seguro{background:var(--mal);color:#fff}
 </style>
 </head><body>
 <header><b id="cabecera">Operador logístico</b><span id="red">En línea</span></header>
@@ -99,6 +103,7 @@ a.grande{text-decoration:none}
     <button class="grande sec oculto" id="detener" type="button">Cerrar la cámara</button>
     <input type="file" id="foto-qr" accept="image/*" capture="environment" class="oculto">
     <button class="enlace" id="ver-lista" type="button">¿No se lee el código? Elegir de la lista</button>
+    <button class="grande sec oculto" id="ver-escaneadas" type="button"></button>
     <button class="grande sec oculto cambiar-destino" type="button">Cambiar de destino</button>
     <button class="grande verde oculto terminar-recojo" type="button"></button>
     <p class="nota oculto terminar-nota">Toque «Finalizar» cuando ya escaneó todas las guías del cliente.</p>
@@ -109,6 +114,16 @@ a.grande{text-decoration:none}
   <section class="pantalla" id="p-lista">
     <h1>Elija de la lista</h1>
     <div id="lista"></div>
+    <button class="enlace" data-ir="p-escanear" type="button">‹ Volver a escanear</button>
+  </section>
+
+  <!-- 3a. v1.117.32: las guías ya escaneadas en este destino; la escaneada por error se quita -->
+  <section class="pantalla" id="p-escaneadas">
+    <h1>Guías escaneadas</h1>
+    <p class="nota" id="escaneadas-dest"></p>
+    <div id="resultado-quitar" class="resultado oculto"></div>
+    <div id="escaneadas"></div>
+    <p class="nota">¿Escaneó una guía por error? Toque «Quitar» y luego «Sí, quitar».</p>
     <button class="enlace" data-ir="p-escanear" type="button">‹ Volver a escanear</button>
   </section>
 

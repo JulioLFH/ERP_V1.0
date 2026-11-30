@@ -32,6 +32,9 @@
           <select name="destino" class="form-select form-select-sm" aria-label="Ruta">{% for r in abiertas %}<option value="{{ r.pk }}">{{ r }}</option>{% endfor %}<option value="">Ruta nueva</option></select>
           <button class="btn btn-sm btn-outline-secondary text-nowrap">Agregar</button></form>{% endif %}
       </li>{% empty %}<li class="list-group-item text-muted">Todo lo pendiente de este día ya está en una ruta.</li>{% endfor %}</ul>
+    {% if otros_dias %}<div class="card-body border-top small py-2"><b>Pedidas para otro día</b> (salen en la ruta de esa fecha):
+      <ul class="mb-0 ps-3">{% for s in otros_dias %}<li><a href="{% url 'operador_logistico:solicitud' s.pk %}">{{ s.numero }}</a> {{ s.cliente.nombre }} · <a href="?fecha={{ s.fecha_recojo|date:'Y-m-d' }}">ver el {{ s.fecha_recojo|date:'d/m' }}</a></li>{% endfor %}</ul></div>{% endif %}
+    {% if observadas %}<div class="card-body border-top small py-2 text-danger"><i class="bi bi-exclamation-triangle"></i> {{ observadas }} solicitud{{ observadas|pluralize:"es" }} observada{{ observadas|pluralize }}: no sale{{ observadas|pluralize:"n" }} a ruta hasta levantar la observación. <a href="{% url 'operador_logistico:solicitudes' %}?estado=OBSERVADA">Ver</a></div>{% endif %}
     {% if planificar %}<div class="card-footer"><form method="post" class="d-flex gap-1">{% csrf_token %}<input type="hidden" name="fecha" value="{{ fecha|date:'Y-m-d' }}"><input type="hidden" name="accion" value="nueva">
       <input name="zona" class="form-control form-control-sm" placeholder="Nombre de la ruta (ej. Lima Norte)" maxlength="60" aria-label="Nombre de la ruta">
       <button class="btn btn-sm btn-outline-primary text-nowrap"><i class="bi bi-plus"></i> Ruta manual</button></form></div>{% endif %}

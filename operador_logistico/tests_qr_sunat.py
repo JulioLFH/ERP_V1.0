@@ -100,6 +100,7 @@ class QRSunatTest(Base):
     def setUp(self):
         super().setUp()
         lector_qr._CACHE.clear()
+        lector_qr._FALLOS.clear()
         self.sol = srv.crear_solicitud(self.cliente, 'MANUAL', mensaje='Bultos: 6')
 
     def test_lee_el_pdf_de_sunat(self):

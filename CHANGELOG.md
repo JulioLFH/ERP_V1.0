@@ -3,6 +3,13 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.32 — 30/11/2026 · Operador logístico: el pedido ya no lleva guías; tipo de producto y quitar guías
+- **El pedido ya no lleva guías ni adjuntos.** Formato: RECOJO y, por cada destino, ENTREGA, **PRODUCTO** (tipo de producto) y **CANTIDAD** (bultos); CONTACTO y FECHA opcionales. La plantilla Excel pasa a una fila por destino (Tipo de producto y Cantidad; sin columna de guía). GUIAS y los adjuntos se siguen aceptando si vienen, pero no se exigen ni dejan la solicitud observada.
+- **Las guías entran al escanearlas.** En el celular, tras elegir la solicitud se elige el destino del pedido (con su producto y bultos); la guía escaneada entra a esa solicitud y a ese destino. Si sus datos dicen que va a otro destino, sale en rojo. SUNAT se consulta con espera corta (10 s) y sin repetir la espera al confirmar; si no responde, la guía queda con «datos pendientes» y se completa cargando su PDF o XML en la solicitud (el PDF reconoce la guía escaneada por su QR y le pone su serie y número).
+- **Quitar una guía escaneada por error:** en el celular («Guías escaneadas» › Quitar › Sí, quitar) y en la solicitud (papelera). Solo mientras no tenga guía transportista ni haya salido en un despacho; sale de su despacho en armado y de la cotización en borrador, y queda en la bitácora.
+- **El tipo de producto va en la guía transportista del recojo:** «MOCHILAS SEGÚN GUÍA NRO. …» (sin producto, «MERCADERÍA»). La solicitud muestra el producto y los bultos de cada entrega.
+- **Ruta de recojo:** avisa las solicitudes pedidas para otro día (con el enlace a su fecha) y cuántas están observadas, para que ninguna parezca perdida.
+
 ## v1.117.31 — 29/11/2026 · Operador logístico: pedido con formato, guías solo adjuntas y recojo por destino
 - **Formato del pedido** (Operador logístico › Solicitudes › Formato del pedido): por correo o WhatsApp, las líneas RECOJO, ENTREGA y GUIAS, o la plantilla Excel descargable (una fila por guía). Puede haber varios recojos y varias entregas.
 - **Una solicitud por dirección de recojo.** Las del mismo mensaje comparten el número de pedido; cada guía queda con su dirección de entrega.

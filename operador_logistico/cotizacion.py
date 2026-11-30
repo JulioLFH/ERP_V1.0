@@ -102,6 +102,21 @@ def completar(cot, sol):
     return cot
 
 
+def al_quitar_guia(sol, numero):
+    """v1.117.32: la guía que se quitó (escaneada por error) sale de la cotización en borrador; sin guías vuelve la
+    línea genérica."""
+    cot = cotizacion_de(sol)
+    if not es_borrador(cot):
+        return
+    for i in cot.items.all():
+        partes = i.descripcion.split(' · ')
+        if f'{PREFIJO}{numero}' in partes:
+            i.delete()
+    completar(cot, sol)
+    cot.calcular_totales()
+    cot.save()
+
+
 def al_cargar_guia(guia):
     """Guía nueva o completada en una solicitud que ya tiene su cotización en borrador: entra o se actualiza su línea."""
     if not guia.solicitud_id:

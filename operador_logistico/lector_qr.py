@@ -10,7 +10,10 @@
       su XML por correo;
     · «SERIE-NÚMERO» suelto (ej. T001-123 o EG01-45): identifica la guía si ya se cargó.
 - La guía transportista (31) del servicio de transporte: mismo formato con tipo 31."""
+import contextlib
 import re
+import threading
+import time
 from urllib.parse import parse_qs, urlparse
 
 PATRON_SERIE = re.compile(r'\b([A-Z0-9]{4})-0*(\d{1,8})\b')
@@ -73,8 +76,23 @@ def _datos_del_enlace(lectura):
 # (nunca otra dirección que venga en un QR), con tiempo y tamaño limitados. Lo que el PDF no trae claro queda
 # pendiente: nunca se inventa. VALIDAR con 5 a 10 guías reales: el formato del PDF de SUNAT puede cambiar.
 TIEMPO_SUNAT = 45  # v1.117.30: SUNAT a veces tarda más de 15 s en armar el PDF
+TIEMPO_ESCANEO = 10  # v1.117.32: al escanear en el recojo no se hace esperar al operador (la guía queda pendiente)
+FALLO_RECORDADO = 60  # s: si SUNAT no respondió, el «Confirmar» que sigue al escaneo no vuelve a esperarlo
 MAX_BYTES = 5 * 1024 * 1024
 _CACHE = {}  # url -> datos (el celular verifica y luego confirma: una sola descarga)
+_FALLOS = {}  # url -> hora del último intento fallido
+_local = threading.local()
+
+
+@contextlib.contextmanager
+def espera_sunat(segundos):
+    """v1.117.32: lo máximo que se espera a SUNAT dentro del bloque (None: TIEMPO_SUNAT)."""
+    antes = getattr(_local, 'tiempo', None)
+    _local.tiempo = segundos
+    try:
+        yield
+    finally:
+        _local.tiempo = antes
 
 MOTIVOS = [('VENTA SUJETA A CONFIRMACION', '14'), ('VENTA CON ENTREGA A TERCEROS', '03'), ('VENTA', '01'),
            ('COMPRA', '02'), ('TRASLADO ENTRE ESTABLECIMIENTOS', '04'), ('CONSIGNACION', '05'),
@@ -105,7 +123,7 @@ def _descargar(url):
     abridor = urllib.request.build_opener(SoloSunat)
     pedido = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Ceiba ERP)',
                                                   'Accept': 'application/pdf,application/xml,*/*'})
-    with abridor.open(pedido, timeout=TIEMPO_SUNAT) as r:
+    with abridor.open(pedido, timeout=getattr(_local, 'tiempo', None) or TIEMPO_SUNAT) as r:
         datos = r.read(MAX_BYTES + 1)
     return datos if len(datos) <= MAX_BYTES else None
 
@@ -117,11 +135,16 @@ def obtener_datos_de_enlace(url):
         return None
     if url in _CACHE:
         return _CACHE[url]
+    if time.monotonic() - _FALLOS.get(url, -FALLO_RECORDADO) < FALLO_RECORDADO:
+        return None
     import logging
     try:
         contenido = _descargar(url)
     except Exception as exc:  # sin señal, SUNAT caído, enlace vencido: la guía espera su XML
         logging.getLogger(__name__).warning('QR de SUNAT: no se pudo descargar la guía (%s)', exc)
+        _FALLOS[url] = time.monotonic()
+        if len(_FALLOS) > 200:
+            _FALLOS.pop(next(iter(_FALLOS)))
         return None
     datos = leer_documento(contenido) if contenido else None
     if datos is not None:

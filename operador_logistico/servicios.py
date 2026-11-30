@@ -291,6 +291,8 @@ def completar_desde_sunat(guia, usuario=None, datos=None, origen='PANTALLA'):
     respondió. Si quedó como «QR-…» toma su serie y número reales. True si llegaron datos."""
     if guia.datos_completos or not lector_qr.es_enlace_sunat(guia.qr_texto):
         return False
+    if not datos:  # v1.117.32: volver a leer es a pedido: no cuenta el fallo reciente
+        lector_qr._FALLOS.pop(guia.qr_texto, None)
     datos = datos or lector_qr.obtener_datos_de_enlace(guia.qr_texto)
     if not datos:
         return False
@@ -333,7 +335,7 @@ def _guia_desde_qr(lectura, cliente, solicitud, usuario):
     else:  # un enlace sin serie ni número: la misma guía vuelve a reconocerse por su enlace
         serie, numero = 'QR', hashlib.sha1(lectura.texto.encode()).hexdigest()[:10].upper()
     datos = getattr(lectura, 'datos', None)
-    if datos is None and lectura.url:
+    if datos is None and lectura.url and not getattr(lectura, 'sunat_leido', False):
         datos = lector_qr.obtener_datos_de_enlace(lectura.url)
         lectura.datos = datos
     guia = GuiaCliente(cliente=cliente, solicitud=solicitud, emisor_ruc=lectura.ruc or cliente.numero_doc,
@@ -399,6 +401,7 @@ def _leer_sunat(lectura):
     if lectura.clase != 'ENLACE' or lectura.identifica_guia or not lector_qr.es_enlace_sunat(lectura.url):
         return
     datos = lector_qr.obtener_datos_de_enlace(lectura.url)
+    lectura.sunat_leido = True
     if datos:
         lectura.datos = datos
         lectura.ruc, lectura.tipo = datos['emisor_ruc'], '09'
@@ -428,8 +431,8 @@ def _tercero_por_ruc(ruc):
 
 # ---------------------------------------------------------------- pasos del operador (celular)
 def _guia_de_qr(qr, guia_id, permitir_nueva=False, usuario=None, sunat=True):
-    """(guía, lectura, origen) a partir del QR o de la guía elegida de la lista. v1.117.31: sunat=False en el recojo
-    de una solicitud elegida: sus guías ya llegaron adjuntas con su QR, no se consulta SUNAT."""
+    """(guía, lectura, origen) a partir del QR o de la guía elegida de la lista. sunat=False: no se consulta SUNAT.
+    v1.117.32: en el recojo de una solicitud elegida sí (sus guías entran al escanearlas), con poca espera."""
     if guia_id:
         guia = GuiaCliente.objects.filter(pk=guia_id).select_related('estado').first()
         if guia is None:
@@ -538,18 +541,54 @@ def clave_destino(guia):
     return f'{guia.departamento}|{guia.provincia}' if guia.departamento else ''
 
 
+def clave_ubigeo(codigo):
+    """v1.117.32: el destino «DEPARTAMENTO|PROVINCIA» de un ubigeo (el de una ENTREGA del pedido), '' si no se conoce."""
+    from core import ubigeo
+    fila = ubigeo.tabla().get(codigo or '')
+    return f'{fila[0].upper()}|{fila[1].upper()}' if fila else ''
+
+
+def nombre_destino(clave):
+    dep, _, prov = (clave or '').partition('|')
+    if not dep:
+        return 'Sin destino reconocido'
+    return f'{prov} ({dep})' if prov and prov != dep else dep
+
+
+def puede_quitarse(guia):
+    """v1.117.32: la guía escaneada por error se puede quitar mientras no tenga su guía transportista ni haya salido en
+    un despacho."""
+    return not guia.guia_transportista_id and _posicion(guia.estado.codigo) <= _posicion('CONFIRMADO') and \
+        (not guia.consolidado_id or guia.consolidado.estado == 'ARMANDO')
+
+
 def destinos_de(solicitud):
-    """v1.117.31: los destinos de las guías de la solicitud, para escanear destino por destino: [{clave, nombre,
-    entregas, total, recogidas, faltan, guias}] (guias: las que faltan)."""
+    """Los destinos de la solicitud, para escanear destino por destino: [{clave, nombre, entregas, productos, bultos,
+    total, recogidas, faltan, guias, escaneadas}]. v1.117.32: salen de las ENTREGAS del pedido (aún sin guías: las
+    guías entran al escanearlas) y de las guías ya cargadas; guias: las cargadas que faltan escanear; escaneadas: las
+    recogidas, con si se pueden quitar."""
     destinos = {}
-    for g in solicitud.guias.select_related('estado').order_by('departamento', 'provincia', 'serie', 'numero', 'pk'):
-        d = destinos.setdefault(clave_destino(g), {'clave': clave_destino(g), 'nombre': g.destino or 'Sin destino',
-                                                   'entregas': [], 'total': 0, 'recogidas': 0, 'guias': []})
+
+    def destino(clave):
+        return destinos.setdefault(clave, {'clave': clave, 'nombre': nombre_destino(clave), 'entregas': [],
+                                           'productos': [], 'bultos': 0, 'total': 0, 'recogidas': 0, 'guias': [],
+                                           'escaneadas': []})
+    for e in solicitud.entregas or []:
+        d = destino(clave_ubigeo(e.get('ubigeo')))
+        if e.get('direccion') and e['direccion'] not in d['entregas']:
+            d['entregas'].append(e['direccion'])
+        if e.get('producto') and e['producto'] not in d['productos']:
+            d['productos'].append(e['producto'])
+        d['bultos'] += e.get('bultos') or 0
+    for g in solicitud.guias.select_related('estado', 'consolidado').order_by('departamento', 'provincia', 'serie',
+                                                                             'numero', 'pk'):
+        d = destino(clave_destino(g))
         d['total'] += 1
         if g.estado.codigo == 'ATENDIDO':
             d['guias'].append(g.numero_completo)
         else:
             d['recogidas'] += 1
+            d['escaneadas'].append({'id': g.pk, 'numero': g.numero_completo, 'quitar': puede_quitarse(g)})
         if g.entrega_direccion and g.entrega_direccion not in d['entregas']:
             d['entregas'].append(g.entrega_direccion)
     for d in destinos.values():
@@ -557,19 +596,71 @@ def destinos_de(solicitud):
     return sorted(destinos.values(), key=lambda d: (d['clave'] == '', d['nombre']))
 
 
-def _no_vino_en_el_pedido(elegida):
-    return ErrorOperador(f'Esta guía no está en la solicitud {elegida.numero}: no vino adjunta en el pedido del '
-                         f'cliente. Elíjala de la lista si es una de ellas, o avise a logística.')
+def _error_destino(numero, va_a, destino):
+    return ErrorOperador(f'La guía {numero} va a {va_a or "un destino sin definir"}, no a {nombre_destino(destino)}. '
+                         f'Sepárela y escanéela en el destino {va_a or "que corresponde"}.')
 
 
 def _validar_destino(guia, elegida, destino):
-    """v1.117.31: el operador escanea por destino: la guía tiene que ir al destino que eligió."""
-    if elegida is None or destino in (None, '') or clave_destino(guia) == destino:
+    """v1.117.31: el operador escanea por destino: la guía tiene que ir al destino que eligió. v1.117.32: si la guía
+    todavía no dice a dónde va (SUNAT no respondió), toma el destino elegido (_poner_entrega)."""
+    if elegida is None or destino in (None, '') or not guia.departamento or clave_destino(guia) == destino:
         return
-    dep, _, prov = destino.partition('|')
-    nombre = f'{prov} ({dep})' if prov and prov != dep else dep
-    raise ErrorOperador(f'La guía {guia.numero_completo} va a {guia.destino or "un destino sin definir"}, no a '
-                        f'{nombre}. Sepárela y escanéela en el destino {guia.destino or "que corresponde"}.')
+    raise _error_destino(guia.numero_completo, guia.destino, destino)
+
+
+def _validar_destino_lectura(lectura, elegida, destino):
+    """Lo mismo con la guía que aún no está en Ceiba, con lo que se leyó de SUNAT (si respondió)."""
+    datos = getattr(lectura, 'datos', None) if lectura is not None else None
+    if elegida is None or destino in (None, '') or not datos or not datos.get('llegada_ubigeo'):
+        return
+    clave = clave_ubigeo(datos['llegada_ubigeo'])
+    if clave and clave != destino:
+        raise _error_destino(f'{datos.get("serie", "")}-{datos.get("numero", "")}', nombre_destino(clave), destino)
+
+
+def _poner_entrega(guia, elegida, destino):
+    """v1.117.32: la guía escaneada en el destino elegido: si su guía no dice a dónde va, queda en ese destino (para
+    agruparla; su punto de llegada sigue pendiente hasta tener sus datos) y con la dirección de entrega del pedido."""
+    if elegida is None:
+        return
+    cambios = []
+    if not guia.departamento and destino:
+        guia.departamento, _, guia.provincia = destino.partition('|')
+        cambios += ['departamento', 'provincia']
+    if not guia.entrega_direccion:
+        clave = clave_destino(guia)
+        entrega = next((e for e in elegida.entregas or [] if e.get('direccion') and clave
+                        and clave_ubigeo(e.get('ubigeo')) == clave), None)
+        if entrega is not None:
+            guia.entrega_direccion = entrega['direccion'][:250]
+            cambios.append('entrega_direccion')
+    if cambios:
+        guia.save(update_fields=cambios)
+
+
+@transaction.atomic
+def quitar_guia(guia, usuario=None, origen='PANTALLA'):
+    """v1.117.32: quita la guía que se escaneó por error (de otro cliente, otro destino o repetida): sale de su
+    solicitud, de su despacho en armado y de la cotización en borrador, y queda en la bitácora de la solicitud."""
+    guia = GuiaCliente.objects.select_for_update().select_related('estado', 'solicitud', 'consolidado').get(pk=guia.pk)
+    if guia.guia_transportista_id:
+        raise ErrorOperador(f'La guía {guia.numero_completo} ya tiene su guía transportista '
+                            f'{guia.guia_transportista.serie}-{guia.guia_transportista.numero}: anúlela primero.')
+    if not puede_quitarse(guia):
+        raise ErrorOperador(f'La guía {guia.numero_completo} ya salió ({guia.estado.nombre}): no se puede quitar.')
+    sol, grupo, numero = guia.solicitud, guia.consolidado, guia.numero_completo
+    from core.sustentos import de
+    de(guia).delete()
+    guia.delete()
+    _anular_si_vacio(grupo)
+    if sol is not None:
+        from .cotizacion import al_quitar_guia
+        al_quitar_guia(sol, numero)
+        BitacoraEstado.objects.create(solicitud=sol, de=sol.get_estado_display(), a=sol.get_estado_display(),
+                                      usuario=_usuario(usuario), origen=origen,
+                                      detalle=f'Guía {numero} quitada (escaneada por error)')
+    return sol, numero
 
 
 @transaction.atomic
@@ -582,14 +673,15 @@ def registrar_recojo(usuario, qr='', guia_id=None, latitud=None, longitud=None, 
     guías) y la solicitud no se cierra sola: se cierra cuando el operador toca «Finalizar»."""
     ahora = ahora or timezone.now()
     elegida = _solicitud_elegida(solicitud)
-    guia, lectura, origen = _guia_de_qr(qr, guia_id, permitir_nueva=True, usuario=usuario, sunat=elegida is None)
-    if guia is None and elegida is not None:  # v1.117.31: las guías llegan solo como adjuntos del pedido
-        raise _de_otra_solicitud(None, _tercero_por_ruc(lectura.ruc), elegida) or _no_vino_en_el_pedido(elegida)
+    # v1.117.32: las guías entran a la solicitud al escanearlas; SUNAT se consulta sin hacer esperar al operador
+    with lector_qr.espera_sunat(lector_qr.TIEMPO_ESCANEO if elegida is not None else None):
+        guia, lectura, origen = _guia_de_qr(qr, guia_id, permitir_nueva=True, usuario=usuario)
     if guia is None:
         cliente = _tercero_por_ruc(lectura.ruc)
         error = _de_otra_solicitud(None, cliente, elegida)
         if error:
             raise error
+        _validar_destino_lectura(lectura, elegida, destino)
         solicitud = elegida or (_solicitud_para(cliente, usuario) if cliente else _solicitud_para(None, usuario))
         if solicitud is None:
             raise ErrorOperador('No hay una solicitud de recojo abierta para esta guía. Avise a logística.')
@@ -609,6 +701,7 @@ def registrar_recojo(usuario, qr='', guia_id=None, latitud=None, longitud=None, 
     if error:
         raise error
     _validar_destino(guia, elegida, destino)
+    _poner_entrega(guia, elegida, destino)
     solicitud = guia.solicitud if guia.solicitud_id else (elegida or _solicitud_para(guia, usuario))
     guia.solicitud = solicitud
     guia.recogida_en, guia.recogida_por = ahora, _usuario(usuario)
@@ -975,7 +1068,8 @@ def emitir_transportista_recojo(solicitud, usuario=None, vehiculo=None, conducto
             numero_bultos=sum(g.bultos for g in lote) or len(lote), efecto_stock='NINGUNO',
             observaciones=f'Recojo {solicitud.numero} · {len(lote)} guía(s) de {solicitud.cliente.nombre}'[:500])
         for g in lote:
-            GuiaItem.objects.create(documento=gr, descripcion=f'MERCADERÍA SEGÚN GUÍA NRO. {g.numero_completo}'[:250],
+            GuiaItem.objects.create(documento=gr, descripcion=f'{producto_de(solicitud, g)} SEGÚN GUÍA NRO. '
+                                                              f'{g.numero_completo}'[:250],
                                     unidad='NIU', cantidad=g.bultos or 1)
             DocumentoRelacionado.objects.create(guia=gr, tipo='09', numero=g.numero_completo, emisor_ruc=g.emisor_ruc)
             g.guia_transportista = gr
@@ -990,6 +1084,21 @@ def emitir_transportista_recojo(solicitud, usuario=None, vehiculo=None, conducto
                                   detalle='Guía(s) transportista del recojo: ' +
                                           ', '.join(f'{x.serie}-{x.numero}' for x in emitidas)[:200])
     return emitidas
+
+
+def producto_de(solicitud, guia):
+    """v1.117.32: el tipo de producto que el pedido dio para la ENTREGA de esa guía (en mayúsculas), o MERCADERÍA. La
+    entrega de la guía: la que la listó, la de su dirección de entrega o la de su destino."""
+    numero = f'{guia.serie}-{int(guia.numero)}' if str(guia.numero).isdigit() else guia.numero_completo
+    entregas = [e for e in solicitud.entregas or [] if (e.get('producto') or '').strip()]
+    clave = clave_destino(guia)
+    for prueba in (lambda e: numero in e.get('guias', []),
+                   lambda e: guia.entrega_direccion and e.get('direccion') == guia.entrega_direccion,
+                   lambda e: clave and clave_ubigeo(e.get('ubigeo')) == clave):
+        e = next((e for e in entregas if prueba(e)), None)
+        if e is not None:
+            return e['producto'].strip().upper()
+    return 'MERCADERÍA'
 
 
 def _serie_siguiente(tipo, serie):
@@ -1347,14 +1456,14 @@ def verificar(usuario, paso, qr='', ident=None, solicitud=None, destino=None):
             raise ErrorOperador('Este despacho todavía no salió (falta su guía consolidada).')
         return {'titulo': f'Despacho a {grupo.destino}', 'detalle': f'{grupo.numero} · {grupo.guias.count()} guía(s)',
                 'foto': PIDE_FOTO['LLEGADA'], 'dni': False, 'opciones': AL_LLEGAR}
-    guia, lectura, _ = _guia_de_qr(qr, ident, permitir_nueva=paso == 'RECOJO', sunat=elegida is None)
-    if guia is None and elegida is not None:  # v1.117.31: las guías llegan solo como adjuntos del pedido
-        raise _de_otra_solicitud(None, _tercero_por_ruc(lectura.ruc), elegida) or _no_vino_en_el_pedido(elegida)
+    with lector_qr.espera_sunat(lector_qr.TIEMPO_ESCANEO if elegida is not None else None):
+        guia, lectura, _ = _guia_de_qr(qr, ident, permitir_nueva=paso == 'RECOJO')
     if guia is None:  # recojo de una guía que aún no está en Ceiba: se crea al confirmar
         cliente = _tercero_por_ruc(lectura.ruc)
         error = _de_otra_solicitud(None, cliente, elegida)
         if error:
             raise error
+        _validar_destino_lectura(lectura, elegida, destino)
         sol = elegida or (_solicitud_para(cliente, usuario) if cliente else _solicitud_para(None, usuario))
         if sol is None:
             raise ErrorOperador('No hay una solicitud de recojo abierta para esta guía. Avise a logística.')

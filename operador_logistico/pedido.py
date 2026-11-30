@@ -1,33 +1,39 @@
 """v1.117.31: formato del pedido de recojo (para cualquier canal que llegue al CRM).
 
-Las guías del cliente llegan solo como adjuntos (PDF y/o XML). El mensaje dice de dónde se recoge y a dónde va cada
-guía, con estas líneas (en el cuerpo del correo o del WhatsApp), o con la plantilla Excel adjunta:
+v1.117.32: el pedido ya no lleva guías: las guías entran a la solicitud recién cuando el operador las escanea en el
+almacén del cliente (destino por destino). El mensaje dice de dónde se recoge, a dónde va, qué producto y cuántos
+bultos, con estas líneas (en el cuerpo del correo o del WhatsApp) o con la plantilla Excel adjunta:
 
     RECOJO: Av. Los Frutales 450 Int. 3, La Molina
     CONTACTO: Juan Pérez 999 999 999
     FECHA: 29/11/2026
-    BULTOS: 17
     ENTREGA: Av. Sánchez Cerro 1250, Piura - Piura - Piura
-    GUIAS: T003-15387, T003-15388
+    PRODUCTO: Mochilas y cartucheras
+    CANTIDAD: 5
     ENTREGA: Mall Iquitos, San Juan Bautista - Maynas - Loreto
-    GUIAS: T003-15108
-    RECOJO: (otra dirección de recojo, con sus propias ENTREGA y GUIAS)
+    PRODUCTO: Útiles escolares
+    CANTIDAD: 12
+    RECOJO: (otra dirección de recojo, con sus propias ENTREGA)
 
-Cada RECOJO es una solicitud de recojo (una parada de la ruta). Cada ENTREGA es un destino con sus guías. CONTACTO,
-FECHA y BULTOS son opcionales y van con el RECOJO de arriba. Lo que no cumple el formato deja la solicitud
-«Observada» (no sale a ruta hasta que logística la revise)."""
+Cada RECOJO es una solicitud de recojo (una parada de la ruta). Cada ENTREGA es un destino. CONTACTO y FECHA son
+opcionales y van con el RECOJO de arriba. PRODUCTO (el tipo de producto) y CANTIDAD (bultos; también «BULTOS») van con
+la ENTREGA de arriba; escritos antes de la primera ENTREGA valen para el RECOJO. El producto es lo que dice la guía
+transportista («MOCHILAS Y CARTUCHERAS SEGÚN GUÍA NRO. …»). GUIAS sigue aceptándose si el cliente la escribe, pero no
+se exige. Lo que no cumple el formato deja la solicitud «Observada» (no sale a ruta hasta que logística la revise)."""
 import io
 import re
 
 from . import lector_qr
 
 PATRON_GUIA = re.compile(r'\b([A-Z][A-Z0-9]{3})\s*-\s*0*(\d{1,8})\b')
-LINEA = re.compile(r'^\s*[*_\-•]*\s*(RECOJO|RECOGER|ENTREGA|DESTINO|GU[IÍ]AS?|CONTACTO|FECHA|BULTOS|UBIGEO)'
+LINEA = re.compile(r'^\s*[*_\-•]*\s*(RECOJO|RECOGER|ENTREGA|DESTINO|GU[IÍ]AS?|CONTACTO|FECHA|BULTOS|CANTIDAD|'
+                   r'UBIGEO|TIPO\s+DE\s+PRODUCTOS?|PRODUCTOS?|MERCADER[IÍ]A|ITEM)'
                    r'\s*(?:\d+\s*)?[*_]*\s*[:=]\s*[*_]*\s*(.*?)\s*[*_]*\s*$', re.IGNORECASE)
 COLUMNAS = [('recojo', 'Dirección de recojo'), ('recojo_distrito', 'Distrito de recojo'), ('contacto', 'Contacto'),
             ('fecha', 'Fecha de recojo'), ('entrega', 'Dirección de entrega'),
-            ('entrega_lugar', 'Distrito - provincia - departamento de entrega'), ('guia', 'Guía (serie-número)'),
-            ('bultos', 'Bultos')]
+            ('entrega_lugar', 'Distrito - provincia - departamento de entrega'), ('producto', 'Tipo de producto'),
+            ('bultos', 'Cantidad (bultos)')]
+COLUMNA_GUIA = ('guia', 'Guía (serie-número)')  # v1.117.32: ya no va en la plantilla; si el cliente la agrega, se lee
 
 
 def _clave(etiqueta):
@@ -38,7 +44,15 @@ def _clave(etiqueta):
         return 'ENTREGA'
     if e.startswith('GUIA'):
         return 'GUIAS'
+    if e.startswith(('TIPO', 'PRODUCTO', 'MERCADER', 'ITEM')):
+        return 'PRODUCTO'
+    if e == 'CANTIDAD':
+        return 'BULTOS'
     return e
+
+
+def _producto(texto):
+    return re.sub(r'\s+', ' ', texto or '').strip()[:100]
 
 
 def guias_de_texto(texto):
@@ -77,11 +91,28 @@ def ubigeo_aproximado(texto, recojo=False):
 
 def _recojo_nuevo(direccion):
     return {'direccion': direccion, 'ubigeo': ubigeo_aproximado(direccion, recojo=True), 'contacto': '',
-            'fecha': None, 'bultos': None, 'entregas': []}
+            'fecha': None, 'bultos': None, 'producto': '', 'entregas': []}
 
 
 def _entrega_nueva(direccion):
-    return {'direccion': direccion, 'ubigeo': ubigeo_aproximado(direccion), 'guias': []}
+    return {'direccion': direccion, 'ubigeo': ubigeo_aproximado(direccion), 'producto': '', 'bultos': None,
+            'guias': []}
+
+
+def _completar(recojos):
+    """El PRODUCTO escrito en el RECOJO (antes de su primera ENTREGA) vale para las entregas que no dicen el suyo; los
+    bultos del RECOJO, si no los dio, son la suma de los de sus entregas."""
+    for r in recojos:
+        for e in r['entregas']:
+            e['producto'] = e['producto'] or r.get('producto', '')
+        if r['bultos'] is None and any(e.get('bultos') for e in r['entregas']):
+            r['bultos'] = sum(e.get('bultos') or 0 for e in r['entregas'])
+    return recojos
+
+
+def _numero(texto):
+    n = re.search(r'\d+', texto or '')
+    return int(n.group()) if n else None
 
 
 def leer_texto(texto):
@@ -118,17 +149,21 @@ def leer_texto(texto):
             if not guias:
                 errores.append(f'Línea {numero}: GUIAS sin ninguna guía con el formato SERIE-NÚMERO (ej. T003-15387).')
             entrega['guias'] += [g for g in guias if g not in entrega['guias']]
+        elif clave == 'PRODUCTO':
+            if entrega is not None:
+                entrega['producto'] = _producto(valor)
+            elif recojo is not None:
+                recojo['producto'] = _producto(valor)
         elif recojo is not None:
             if clave == 'CONTACTO':
                 recojo['contacto'] = valor[:120]
             elif clave == 'FECHA':
                 recojo['fecha'] = _fecha_texto(valor)
             elif clave == 'BULTOS':
-                n = re.search(r'\d+', valor)
-                recojo['bultos'] = int(n.group()) if n else None
+                (entrega or recojo)['bultos'] = _numero(valor)
             elif clave == 'UBIGEO' and re.fullmatch(r'\d{6}', valor):
                 (entrega or recojo)['ubigeo'] = valor
-    return {'recojos': recojos, 'errores': errores}
+    return {'recojos': _completar(recojos), 'errores': errores}
 
 
 def _texto_celda(v):
@@ -140,7 +175,8 @@ def _texto_celda(v):
 
 
 def leer_excel(contenido):
-    """La plantilla Excel: una fila por guía. Devuelve lo mismo que leer_texto (o None si no es la plantilla)."""
+    """La plantilla Excel: una fila por destino (v1.117.32; antes, por guía). Devuelve lo mismo que leer_texto (o None
+    si no es la plantilla)."""
     from .servicios import _fecha_texto
     try:
         from openpyxl import load_workbook
@@ -153,11 +189,10 @@ def leer_excel(contenido):
         for numero, fila in enumerate(filas, 1):
             celdas = [lector_qr._sin_tildes(_texto_celda(c)).lower() for c in fila]
             if indice is None:
-                if any('recojo' in c for c in celdas) and any('entrega' in c for c in celdas) \
-                        and any('guia' in c for c in celdas):
+                if any('recojo' in c for c in celdas) and any('entrega' in c for c in celdas):
                     indice = {}
                     for i, c in enumerate(celdas):
-                        for campo, titulo in COLUMNAS:
+                        for campo, titulo in [*COLUMNAS, COLUMNA_GUIA]:
                             if campo not in indice and c and c == lector_qr._sin_tildes(titulo).lower():
                                 indice[campo] = i
                     for i, c in enumerate(celdas):  # títulos parecidos (si cambiaron un poco la plantilla)
@@ -167,6 +202,10 @@ def leer_excel(contenido):
                             indice.setdefault('entrega', i)
                         elif 'guia' in c:
                             indice.setdefault('guia', i)
+                        elif 'producto' in c or c in ('item', 'mercaderia'):
+                            indice.setdefault('producto', i)
+                        elif 'bulto' in c or 'cantidad' in c:
+                            indice.setdefault('bultos', i)
                     recojos, errores, por_dir = [], [], {}
                 continue
             valores = {campo: _texto_celda(fila[i]) if i < len(fila) else '' for campo, i in indice.items()}
@@ -174,12 +213,11 @@ def leer_excel(contenido):
                 continue
             dir_recojo = ', '.join(filter(None, [valores.get('recojo', ''), valores.get('recojo_distrito', '')]))
             dir_entrega = ', '.join(filter(None, [valores.get('entrega', ''), valores.get('entrega_lugar', '')]))
-            guias = guias_de_texto(valores.get('guia', ''))
-            if not dir_recojo or not dir_entrega or not guias:
-                falta = [n for n, v in (('dirección de recojo', dir_recojo), ('dirección de entrega', dir_entrega),
-                                        ('guía', guias)) if not v]
+            if not dir_recojo or not dir_entrega:
+                falta = [n for n, v in (('dirección de recojo', dir_recojo), ('dirección de entrega', dir_entrega))
+                         if not v]
                 errores.append(f'Excel, fila {numero}: falta {", ".join(falta)}.')
-                if not dir_recojo or not guias:
+                if not dir_recojo:
                     continue
             recojo = por_dir.get(dir_recojo.upper())
             if recojo is None:
@@ -187,16 +225,21 @@ def leer_excel(contenido):
                 recojos.append(recojo)
             recojo['contacto'] = recojo['contacto'] or valores.get('contacto', '')[:120]
             recojo['fecha'] = recojo['fecha'] or _fecha_texto(valores.get('fecha', ''))
-            n = re.search(r'\d+', valores.get('bultos', ''))
-            if n:
-                recojo['bultos'] = (recojo['bultos'] or 0) + int(n.group())
+            if not dir_entrega:
+                continue
             entrega = next((e for e in recojo['entregas'] if e['direccion'].upper() == dir_entrega.upper()), None)
             if entrega is None:
                 entrega = _entrega_nueva(dir_entrega)
                 recojo['entregas'].append(entrega)
-            entrega['guias'] += [g for g in guias if g not in entrega['guias']]
+            bultos = _numero(valores.get('bultos', ''))
+            if bultos:
+                entrega['bultos'] = (entrega['bultos'] or 0) + bultos
+            entrega['guias'] += [g for g in guias_de_texto(valores.get('guia', '')) if g not in entrega['guias']]
+            producto = _producto(valores.get('producto', ''))
+            if producto and producto.upper() not in entrega['producto'].upper():
+                entrega['producto'] = _producto(', '.join(filter(None, [entrega['producto'], producto])))
         if indice is not None:
-            return {'recojos': recojos, 'errores': errores}
+            return {'recojos': _completar(recojos), 'errores': errores}
     return None
 
 
@@ -215,17 +258,18 @@ def leer(texto, excels=()):
 TEXTO_FORMATO = """RECOJO: Av. Los Frutales 450 Int. 3, La Molina
 CONTACTO: Juan Pérez 999 999 999
 FECHA: 29/11/2026
-BULTOS: 17
 
 ENTREGA: Av. Sánchez Cerro 1250, Piura - Piura - Piura
-GUIAS: T003-15387, T003-15388
+PRODUCTO: Mochilas y cartucheras
+CANTIDAD: 5
 
 ENTREGA: Mall Iquitos, San Juan Bautista - Maynas - Loreto
-GUIAS: T003-15108"""
+PRODUCTO: Útiles escolares
+CANTIDAD: 12"""
 
 
 def plantilla_excel():
-    """Bytes de la plantilla Excel del pedido (una fila por guía), con un ejemplo y las instrucciones."""
+    """Bytes de la plantilla Excel del pedido (una fila por destino), con un ejemplo y las instrucciones."""
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.worksheet.datavalidation import DataValidation
@@ -239,18 +283,16 @@ def plantilla_excel():
         celda.alignment = Alignment(wrap_text=True, vertical='center')
     ejemplo = [
         ['Av. Los Frutales 450 Int. 3', 'La Molina', 'Juan Pérez 999 999 999', '29/11/2026',
-         'Av. Sánchez Cerro 1250', 'Piura - Piura - Piura', 'T003-15387', 2],
+         'Av. Sánchez Cerro 1250', 'Piura - Piura - Piura', 'Mochilas y cartucheras', 5],
         ['Av. Los Frutales 450 Int. 3', 'La Molina', 'Juan Pérez 999 999 999', '29/11/2026',
-         'Av. Sánchez Cerro 1250', 'Piura - Piura - Piura', 'T003-15388', 3],
-        ['Av. Los Frutales 450 Int. 3', 'La Molina', 'Juan Pérez 999 999 999', '29/11/2026',
-         'Mall Iquitos', 'San Juan Bautista - Maynas - Loreto', 'T003-15108', 12],
+         'Mall Iquitos', 'San Juan Bautista - Maynas - Loreto', 'Útiles escolares', 12],
     ]
     gris = Font(color='808080', italic=True)
     for fila in ejemplo:
         hoja.append(fila)
         for celda in hoja[hoja.max_row]:
             celda.font = gris
-    for letra, ancho in zip('ABCDEFGH', (38, 18, 24, 14, 38, 30, 18, 8)):
+    for letra, ancho in zip('ABCDEFGH', (38, 18, 24, 14, 38, 30, 26, 12)):
         hoja.column_dimensions[letra].width = ancho
     hoja.row_dimensions[1].height = 32
     hoja.freeze_panes = 'A2'
@@ -259,14 +301,15 @@ def plantilla_excel():
     numeros.add('H2:H500')
     ayuda = libro.create_sheet('Instrucciones')
     for linea in [
-        'Pedido de recojo: una fila por guía.',
+        'Pedido de recojo: una fila por destino.',
         '',
         '1. Dirección y distrito de recojo: dónde recogemos (la misma en todas las filas de ese almacén).',
         '   Si hay otro almacén, escriba sus filas con su propia dirección: cada dirección es una parada.',
         '2. Contacto y fecha de recojo: opcionales.',
-        '3. Dirección de entrega y «distrito - provincia - departamento»: a dónde va esa guía.',
-        '4. Guía: serie-número de su guía de remisión (ej. T003-15387).',
-        '5. Adjunte al correo el PDF (y si puede, el XML) de cada guía de la lista.',
+        '3. Dirección de entrega y «distrito - provincia - departamento»: a dónde va.',
+        '4. Tipo de producto: qué se envía a ese destino (ej. Mochilas, Monitores, Útiles escolares).',
+        '5. Cantidad: cuántos bultos van a ese destino.',
+        '6. No hace falta poner ni adjuntar las guías: se registran al escanearlas en el recojo.',
         '',
         'Borre las filas de ejemplo (en gris) antes de enviar.',
         '',

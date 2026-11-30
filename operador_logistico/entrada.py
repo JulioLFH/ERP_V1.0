@@ -1,11 +1,10 @@
-"""v1.117.31: el pedido de recojo con formato y sus guías adjuntas → solicitudes de recojo.
+"""v1.117.31: el pedido de recojo con formato → solicitudes de recojo.
 
 Un mensaje (correo, WhatsApp o lo que llegue al CRM) con el formato de pedido.py se convierte en una solicitud por
-cada RECOJO (cada dirección de recojo es una parada de la ruta). Las guías llegan solo como adjuntos: del XML se leen
-sus datos; del PDF, sus datos (si es la representación de SUNAT) y siempre su QR, que es lo que el operador escanea
-en el recojo. Cada guía queda en su solicitud con la dirección de entrega del pedido, y se valida que su destino
-(según su guía) sea el de esa entrega. Lo que no cuadra queda como observación: la solicitud «Observada» no sale a
-ruta hasta que logística la revise."""
+cada RECOJO (cada dirección de recojo es una parada de la ruta) con sus entregas (destino, producto y bultos).
+v1.117.32: el pedido ya no trae guías: entran a la solicitud cuando el operador las escanea en el recojo, en el
+destino que eligió. Si igual vienen guías adjuntas (XML o PDF), se cargan en su solicitud como antes. Lo que no
+cumple el formato queda como observación: la solicitud «Observada» no sale a ruta hasta que logística la revise."""
 import re
 
 from django.db import transaction
@@ -97,6 +96,10 @@ def registrar_guia_adjunta(cliente, solicitud, clave, archivos, entrega='', usua
         guia = GuiaCliente.objects.filter(emisor_ruc=ruc, tipo='09', serie=serie, numero=numero).first()
         if guia is None and archivos.get('qr'):
             guia = GuiaCliente.objects.filter(qr_texto=archivos['qr']).first()
+            if guia is not None and guia.serie == 'QR' and numero:
+                # v1.117.32: se escaneó sin poder leer SUNAT (quedó con el código del QR): su PDF trae serie y número
+                guia.serie, guia.numero, guia.emisor_ruc = serie, numero, ruc
+                guia.save(update_fields=['serie', 'numero', 'emisor_ruc'])
         datos = archivos.get('datos_pdf')
         if guia is None:
             guia = GuiaCliente(cliente=cliente, solicitud=solicitud, emisor_ruc=ruc, tipo='09', serie=serie,
@@ -146,8 +149,8 @@ def revisar_guia(guia, archivos, entrega):
     """(observaciones, avisos) de una guía del pedido."""
     obs, avisos = [], []
     n = guia.numero_completo
-    if not guia.datos_completos:
-        obs.append(f'{n}: no se pudieron leer sus datos del PDF; adjunte su XML o complételos en la guía.')
+    if not guia.datos_completos:  # v1.117.32: aviso (las guías escaneadas también llegan sin datos y van a ruta)
+        avisos.append(f'{n}: no se pudieron leer sus datos del PDF; adjunte su XML o complételos en la guía.')
     if entrega is not None:
         if entrega.get('ubigeo') and guia.llegada_ubigeo and entrega['ubigeo'][:4] != guia.llegada_ubigeo[:4]:
             obs.append(f'{n}: según su guía va a {guia.destino or _provincia(guia.llegada_ubigeo)}, pero el pedido '
@@ -181,8 +184,8 @@ def procesar_pedido(tercero, canal, remitente='', asunto='', cuerpo='', adjuntos
                                       almacen=r['direccion'] or None, contacto=r['contacto'] or None,
                                       bultos=r['bultos'], fecha=r['fecha'])
             sol.almacen_ubigeo = r['ubigeo'] or sol.almacen_ubigeo
-            sol.entregas = [{'direccion': e['direccion'], 'ubigeo': e['ubigeo'], 'guias': e['guias']}
-                            for e in r['entregas']]
+            sol.entregas = [{'direccion': e['direccion'], 'ubigeo': e['ubigeo'], 'producto': e.get('producto', ''),
+                             'bultos': e.get('bultos'), 'guias': e['guias']} for e in r['entregas']]
             sol.pedido = solicitudes[0].numero if solicitudes else sol.numero
             sol.save(update_fields=['almacen_ubigeo', 'entregas', 'pedido'])
             solicitudes.append(sol)
@@ -193,32 +196,28 @@ def procesar_pedido(tercero, canal, remitente='', asunto='', cuerpo='', adjuntos
                 o.append(f'No se reconoció el distrito de la dirección de recojo «{r["direccion"]}»: escríbalo '
                          f'(ej. «…, La Molina») para armar la ruta.')
             if not r['entregas']:
-                o.append('El RECOJO no tiene ninguna ENTREGA con sus GUIAS.')
+                o.append('El RECOJO no tiene ninguna ENTREGA (a dónde va).')
             for e in r['entregas']:
-                if not e['guias']:
-                    o.append(f'La ENTREGA «{e["direccion"]}» no lista ninguna guía (GUIAS).')
                 if e['direccion'] and not e['ubigeo']:
                     avisos.setdefault(sol.pk, []).append(
-                        f'No se reconoció el destino de la ENTREGA «{e["direccion"]}» (escriba distrito - provincia - '
-                        f'departamento): se usa el de cada guía.')
+                        f'No se reconoció el destino de la ENTREGA «{e["direccion"]}» (falta distrito - provincia - '
+                        f'departamento): al escanear, sus guías toman el destino que dice cada guía.')
+                if not e.get('producto'):
+                    avisos.setdefault(sol.pk, []).append(
+                        f'La ENTREGA «{e["direccion"]}» no dice el tipo de producto (PRODUCTO): la guía transportista '
+                        f'dirá «MERCADERÍA».')
                 for g in e['guias']:
                     destino.setdefault(g, (sol, e))
         if ped['errores']:
             obs[solicitudes[0].pk] = ped['errores'] + obs[solicitudes[0].pk]
     principal = solicitudes[0]
-    for clave, (sol, entrega) in destino.items():
-        if clave not in archivos:
-            obs[sol.pk].append(f'{clave}: no vino su PDF ni su XML adjunto.')
-    for clave, arch in archivos.items():
+    for clave, arch in archivos.items():  # v1.117.32: guías adjuntas (opcional: lo normal es escanearlas)
         sol, entrega = destino.get(clave, (None, None))
-        if sol is None:  # adjunta pero no está en el pedido
-            sol = principal if len(solicitudes) == 1 else None
-            if sol is None:
-                obs[principal.pk].append(f'{clave}: vino adjunta pero no está en ninguna ENTREGA del pedido (no se '
-                                         f'sabe de qué RECOJO es).')
-                sol = principal
-            elif ped['recojos']:
-                obs[sol.pk].append(f'{clave}: vino adjunta pero no está en las GUIAS de ninguna ENTREGA.')
+        if sol is None:
+            sol = principal
+            if len(solicitudes) > 1:
+                avisos.setdefault(sol.pk, []).append(f'{clave}: vino adjunta sin decir de qué RECOJO es; quedó en '
+                                                     f'{sol.numero}.')
         guia = registrar_guia_adjunta(tercero, sol, clave, arch, entrega['direccion'] if entrega else '', usuario)
         if guia.solicitud_id != sol.pk:
             obs[sol.pk].append(f'{clave}: ya estaba en la solicitud {guia.solicitud.numero}.')

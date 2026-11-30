@@ -120,6 +120,14 @@ def solicitud(request, pk):
                 from .entrada import levantar_observacion
                 levantar_observacion(sol, request.user, request.POST.get('detalle', '').strip()[:200])
                 messages.success(request, f'Solicitud {sol.numero} sin observaciones: ya puede ir a una ruta.')
+            elif accion == 'quitar_guia':  # v1.117.32: guía escaneada por error
+                if not puede(request.user, 'operador_logistico.planificar'):
+                    raise PermissionDenied
+                guia = sol.guias.filter(pk=request.POST.get('guia') or 0).first()
+                if guia is None:
+                    raise srv.ErrorOperador('Esa guía ya no está en la solicitud.')
+                _, numero = srv.quitar_guia(guia, request.user)
+                messages.success(request, f'Guía {numero} quitada de la solicitud {sol.numero}.')
             elif accion == 'transportista':  # v1.117.31: guía transportista (31) del recojo
                 if not puede(request.user, 'operador_logistico.planificar'):
                     raise PermissionDenied
@@ -150,8 +158,11 @@ def solicitud(request, pk):
     from logistica.models import Conductor, Vehiculo
     por_emitir = srv.por_emitir_transportista(sol)
     placa = (sol.ruta.placa if sol.ruta_id else '') or ''
+    guias = list(sol.guias.select_related('estado', 'consolidado', 'operador_destino', 'guia_transportista'))
+    for g in guias:  # v1.117.32: la escaneada por error se puede quitar
+        g.quitable = srv.puede_quitarse(g)
     return render(request, 'operador_logistico/solicitud.html', {
-        'sol': sol, 'guias': sol.guias.select_related('estado', 'consolidado', 'operador_destino', 'guia_transportista'),
+        'sol': sol, 'guias': guias,
         'por_emitir': por_emitir, 'vehiculos': Vehiculo.objects.filter(activo=True) if por_emitir else [],
         'conductores': Conductor.objects.filter(activo=True) if por_emitir else [], 'placa': placa.upper(),
         'transportistas': sorted({g.guia_transportista for g in sol.guias.select_related('guia_transportista')
@@ -562,7 +573,8 @@ def rutas(request):
     operadores = rr.operadores()
     grupos, _ = srv.tablero()
     return render(request, 'operador_logistico/rutas.html', {
-        'fecha': fecha, 'rutas': lista, 'sin_ruta': sin_ruta, 'operadores': operadores, 'cfg': ConfigOperador.actual(),
+        'fecha': fecha, 'rutas': lista, 'sin_ruta': sin_ruta, 'otros_dias': rr.de_otros_dias(fecha),
+        'observadas': rr.observadas().count(), 'operadores': operadores, 'cfg': ConfigOperador.actual(),
         'base': rr.base(), 'planificar': puede(request.user, 'operador_logistico.planificar'),
         'con_salida': len(rr.operadores_libres(fecha)), 'grupos': grupos, 'transportistas': _transportistas(),
         'abiertas': [x['r'] for x in lista if x['r'].estado != 'CERRADA']})

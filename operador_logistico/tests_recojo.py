@@ -117,7 +117,7 @@ class SolicitudElegidaTest(Base):
         return f'{ruc}|09|T001|{n}'
 
     def cargar(self, sol, *numeros, ruc=RUC_CLIENTE):
-        """v1.117.31: las guías llegan solo como adjuntos del pedido (aquí, su XML)."""
+        """Guías ya cargadas por su XML antes del recojo (v1.117.32: también pueden entrar al escanearlas)."""
         from .tests import xml_guia
         for n in numeros:
             srv.registrar_guia_xml(xml_guia(serie='T001', numero=n, ruc=ruc), sol.cliente, sol)
@@ -150,11 +150,11 @@ class SolicitudElegidaTest(Base):
         from .tests import xml_guia
         srv.registrar_guia_xml(xml_guia(numero=20), self.cliente, self.sol)
         srv.registrar_recojo(self.op, f'{RUC_CLIENTE}|09|EG01|20', solicitud=self.sol)
-        with self.assertRaisesMessage(srv.ErrorOperador, 'no vino adjunta en el pedido'):  # v1.117.31
-            srv.registrar_recojo(self.op, self.qr(21), solicitud=self.sol)  # otra guía que no vino en el correo
+        # v1.117.32: la guía que no vino en el pedido entra al escanearla (el pedido ya no trae guías)
+        srv.registrar_recojo(self.op, self.qr(21), solicitud=self.sol)
         sol = SolicitudRecojo.objects.get(pk=self.sol.pk)
-        self.assertEqual((sol.estado, sol.guias.count()), ('ASIGNADO', 1))
-        self.assertEqual(srv.texto_avance(sol), f'{sol.numero}: 1 guía escaneada')
+        self.assertEqual((sol.estado, sol.guias.count()), ('ASIGNADO', 2))
+        self.assertEqual(srv.texto_avance(sol), f'{sol.numero}: 2 guías escaneadas')
 
     def test_guia_de_otra_solicitud_se_rechaza(self):
         from core.models import Tercero

@@ -36,4 +36,5 @@ urlpatterns = [
     path('celular/mi-salida/', views_movil.mi_salida, name='movil_salida'),
     path('celular/registrar/', views_movil.registrar, name='movil_registrar'),
     path('celular/terminar-recojo/', views_movil.terminar_recojo, name='movil_terminar'),
+    path('celular/quitar-guia/', views_movil.quitar_guia, name='movil_quitar'),
 ]

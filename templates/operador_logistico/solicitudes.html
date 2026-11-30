@@ -13,7 +13,7 @@
 </form>
 {% buzon_estado %}
 {% if observadas and estado != 'OBSERVADA' %}<div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle"></i> {{ observadas }} solicitud(es) observada(s): el pedido no cumple el formato y no sale a ruta hasta revisarlo. <a href="?estado=OBSERVADA">Verlas</a></div>{% endif %}
-<p class="small text-muted">Llegan solas por correo o WhatsApp de los correos y celulares autorizados de cada cliente con contrato, con el <a href="{% url 'operador_logistico:formato_pedido' %}">formato del pedido</a> (RECOJO, ENTREGA y GUIAS, o la plantilla Excel) y las guías adjuntas en PDF o XML: cada dirección de recojo es una solicitud. Los demás mensajes siguen al CRM.</p>
+<p class="small text-muted">Llegan solas por correo o WhatsApp de los correos y celulares autorizados de cada cliente con contrato, con el <a href="{% url 'operador_logistico:formato_pedido' %}">formato del pedido</a> (RECOJO, ENTREGA, PRODUCTO y CANTIDAD, o la plantilla Excel): cada dirección de recojo es una solicitud y sus guías entran cuando el operador las escanea. Los demás mensajes siguen al CRM.</p>
 <div class="card"><div class="table-responsive"><table class="table table-sm table-hover mb-0 small">
   <thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Canal</th><th>Almacén de origen</th><th class="num">Bultos</th><th class="num">Guías</th><th>Operador</th><th>Estado</th></tr></thead>
   <tbody>{% for s in page_obj %}<tr>

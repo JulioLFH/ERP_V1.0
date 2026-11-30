@@ -5,26 +5,27 @@
   <h1 class="page-title mb-0">Formato del pedido de recojo</h1>
   <a href="{% url 'operador_logistico:solicitudes' %}" class="btn btn-sm btn-outline-secondary">‹ Solicitudes</a>
 </div>
-<p class="small">Envíe este formato a sus clientes. Por cualquier canal (correo o WhatsApp a los contactos autorizados), el pedido debe decir <b>dónde recoger</b> y <b>a dónde va cada guía</b>, con las guías <b>adjuntas en PDF</b> (y si se puede, también el XML). Cada dirección de recojo es una solicitud (una parada de la ruta); si el pedido no cumple el formato, la solicitud queda <span class="badge text-bg-danger">Observada</span> y no sale a ruta hasta revisarla.</p>
+<p class="small">Envíe este formato a sus clientes. Por cualquier canal (correo o WhatsApp a los contactos autorizados), el pedido debe decir <b>dónde recoger</b>, <b>a dónde va</b>, <b>qué producto</b> y <b>cuántos bultos</b>. <b>No lleva guías</b>: cada guía entra a la solicitud cuando el operador la escanea en el recojo, destino por destino. Cada dirección de recojo es una solicitud (una parada de la ruta); si el pedido no cumple el formato, la solicitud queda <span class="badge text-bg-danger">Observada</span> y no sale a ruta hasta revisarla.</p>
 <div class="row g-3">
   <div class="col-lg-6"><div class="card h-100"><div class="card-header"><i class="bi bi-chat-left-text"></i> Opción 1: en el cuerpo del correo o del WhatsApp</div><div class="card-body small">
     <pre id="formato-texto" class="p-2 bg-light border rounded mb-2" style="white-space:pre-wrap">{{ texto }}</pre>
     <button type="button" class="btn btn-sm btn-outline-primary" id="copiar-formato"><i class="bi bi-clipboard"></i> Copiar el ejemplo</button>
     <ul class="mt-3 mb-0">
       <li><b>RECOJO:</b> dirección y distrito donde se recoge. Otro almacén = otra línea RECOJO con sus propias entregas.</li>
-      <li><b>CONTACTO, FECHA, BULTOS:</b> opcionales, del RECOJO de arriba.</li>
+      <li><b>CONTACTO, FECHA:</b> opcionales, del RECOJO de arriba. Si FECHA es un día posterior, la solicitud sale en la ruta de ese día.</li>
       <li><b>ENTREGA:</b> dirección de entrega con «distrito - provincia - departamento». Puede haber varias por recojo.</li>
-      <li><b>GUIAS:</b> serie-número de las guías que van a esa ENTREGA (ej. T003-15387, T003-15388).</li>
+      <li><b>PRODUCTO:</b> tipo de producto que va a esa ENTREGA (sale en la guía transportista: «MOCHILAS SEGÚN GUÍA NRO. …»).</li>
+      <li><b>CANTIDAD:</b> bultos que van a esa ENTREGA.</li>
     </ul>
   </div></div></div>
   <div class="col-lg-6"><div class="card h-100"><div class="card-header"><i class="bi bi-file-earmark-excel"></i> Opción 2: plantilla Excel adjunta</div><div class="card-body small">
-    <p>Una fila por guía: dirección y distrito de recojo, contacto, fecha, dirección y lugar de entrega, guía y bultos. Las filas con la misma dirección de recojo forman una solicitud.</p>
+    <p>Una fila por destino: dirección y distrito de recojo, contacto, fecha, dirección y lugar de entrega, tipo de producto y cantidad de bultos. Las filas con la misma dirección de recojo forman una solicitud.</p>
     <a href="{% url 'operador_logistico:plantilla_pedido' %}" class="btn btn-sm btn-success"><i class="bi bi-download"></i> Descargar la plantilla Excel</a>
     <h2 class="h6 mt-4">Qué revisa Ceiba al recibirlo</h2>
     <ul class="mb-0">
-      <li>Que cada guía listada venga adjunta (PDF o XML). Del PDF se lee su QR: es lo que escanea el operador en el recojo.</li>
-      <li>Que el destino de cada guía (su punto de llegada) sea el de su ENTREGA.</li>
-      <li>Que se reconozca el distrito del recojo, para armar la ruta.</li>
+      <li>Que cada RECOJO tenga al menos una ENTREGA y que se reconozca el distrito del recojo, para armar la ruta.</li>
+      <li>En el recojo, al escanear cada guía, que su destino (si la guía lo dice) sea el destino que el operador eligió.</li>
+      <li>La guía escaneada por error se quita desde el celular o desde la solicitud.</li>
       <li>Lo que no cuadra queda en las observaciones de la solicitud; logística lo corrige y levanta la observación.</li>
     </ul>
   </div></div></div>

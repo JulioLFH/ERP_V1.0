@@ -230,6 +230,19 @@ def pendientes(fecha):
         .filter(Q(fecha_recojo__isnull=True) | Q(fecha_recojo__lte=fecha)).select_related('cliente').order_by('creado')
 
 
+def de_otros_dias(fecha):
+    """v1.117.32: las solicitudes sin ruta que el cliente pidió para un día posterior (no salen en la ruta de este día;
+    la pantalla las avisa con el enlace a su fecha)."""
+    return SolicitudRecojo.objects.filter(estado='ASIGNADO', ruta__isnull=True, observaciones='',
+                                          fecha_recojo__gt=fecha).select_related('cliente').order_by('fecha_recojo',
+                                                                                                     'creado')
+
+
+def observadas():
+    """v1.117.32: solicitudes por recoger que quedaron Observadas (no salen a ruta hasta levantar la observación)."""
+    return SolicitudRecojo.objects.filter(estado='ASIGNADO').exclude(observaciones='')
+
+
 def _cabe(tramo, i, cfg):
     """¿La parada entra en la ruta sin pasar la capacidad de la unidad (kg, bultos, paradas)?"""
     if not tramo:

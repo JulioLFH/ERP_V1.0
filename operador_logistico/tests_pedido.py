@@ -1,7 +1,8 @@
-"""v1.117.31: el pedido de recojo con formato (RECOJO / ENTREGA / GUIAS, o la plantilla Excel) y las guías solo como
-adjuntos: una solicitud por cada dirección de recojo, el QR leído del PDF, la solicitud «Observada» si algo no cuadra,
-el recojo destino por destino con validación y la guía transportista (31) del recojo. Nunca se consulta SUNAT: las
-guías y sus QR se arman aquí (datos ficticios)."""
+"""v1.117.31: el pedido de recojo con formato (RECOJO / ENTREGA, o la plantilla Excel): una solicitud por cada
+dirección de recojo, el QR leído del PDF, la solicitud «Observada» si algo no cuadra, el recojo destino por destino con
+validación y la guía transportista (31) del recojo. v1.117.32: el pedido no trae guías (PRODUCTO y CANTIDAD por
+ENTREGA): entran al escanearlas y la escaneada por error se quita. Nunca se consulta SUNAT de verdad: las guías y sus
+QR se arman aquí (datos ficticios)."""
 import zlib
 from unittest.mock import patch
 
@@ -68,6 +69,17 @@ def pdf_guia(serie, numero, url):
 
 XML = 'application/xml'
 PDF = 'application/pdf'
+SIN_GUIAS = """RECOJO: Av. Los Frutales 450, La Molina
+FECHA: 30/11/2026
+
+ENTREGA: Av. Ejército 100, Arequipa - Arequipa - Arequipa
+PRODUCTO: Mochilas
+CANTIDAD: 3
+
+ENTREGA: Av. Bolognesi 50, Tacna - Tacna - Tacna
+PRODUCTO: Monitores
+CANTIDAD: 2
+"""
 CUERPO = """Buenos días, por favor recoger:
 
 RECOJO: Av. Los Frutales 450, La Molina
@@ -108,8 +120,24 @@ class FormatoTest(Base):
         r = p['recojos'][0]
         self.assertEqual(r['ubigeo'], '150114')
         self.assertEqual(r['bultos'], 17)
-        self.assertEqual([e['guias'] for e in r['entregas']], [['T003-15387', 'T003-15388'], ['T003-15108']])
+        self.assertEqual([(e['producto'], e['bultos'], e['guias']) for e in r['entregas']],
+                         [('Mochilas y cartucheras', 5, []), ('Útiles escolares', 12, [])])
         self.assertEqual(r['entregas'][1]['ubigeo'], '160113')
+        self.assertEqual(pedido.leer_texto(pedido.TEXTO_FORMATO)['recojos'][0]['entregas'], r['entregas'])
+
+    def test_sin_guias_con_producto_y_cantidad(self):
+        """v1.117.32: el pedido ya no lleva guías; PRODUCTO y CANTIDAD van por ENTREGA (antes de la primera ENTREGA
+        valen para todo el RECOJO)."""
+        p = pedido.leer_texto('RECOJO: Jr. Cosmos 421, Santiago de Surco\nPRODUCTO: Monitor táctil\n'
+                              'ENTREGA: Av. Antigua Panamericana Sur Mz 39 Lt 02, Chilca - Cañete - Lima\nCANTIDAD: 1\n'
+                              'ENTREGA: Av. Ejército 100, Arequipa - Arequipa - Arequipa\nTIPO DE PRODUCTO: Mochilas\n'
+                              'BULTOS: 4')
+        self.assertEqual(p['errores'], [])
+        r = p['recojos'][0]
+        self.assertEqual(r['ubigeo'], '150140')
+        self.assertEqual(r['bultos'], 5)
+        self.assertEqual([(e['ubigeo'], e['producto'], e['bultos'], e['guias']) for e in r['entregas']],
+                         [('150505', 'Monitor táctil', 1, []), ('040101', 'Mochilas', 4, [])])
 
 
 class QrDelPdfTest(Base):
@@ -161,9 +189,9 @@ class CorreoConFormatoTest(Base):
         self.assertEqual((s1.pedido, s2.pedido), (s1.numero, s1.numero))
         self.assertEqual(s2.almacen_ubigeo, '150119')
         self.assertFalse(s1.observada, s1.observaciones)
-        self.assertTrue(s2.observada)
-        self.assertIn('EG01-4: no vino su PDF ni su XML adjunto', s2.observaciones)
-        self.assertNotIn(s2, list(rr.pendientes(s2.fecha_recojo)))
+        self.assertFalse(s2.observada, s2.observaciones)  # v1.117.32: la guía EG01-4 entra al escanearla
+        self.assertEqual(s2.guias.count(), 0)
+        self.assertIn(s2, list(rr.pendientes(s2.fecha_recojo)))
         self.assertEqual(Oportunidad_de(s1), 1)
 
     def test_destino_distinto_al_del_pedido_queda_observado(self, _):
@@ -172,14 +200,32 @@ class CorreoConFormatoTest(Base):
         self.assertTrue(sol.observada)
         self.assertIn('EG01-3: según su guía va a TACNA, pero el pedido la manda a PIURA', sol.observaciones)
 
-    def test_guia_solo_en_pdf_sin_datos_queda_observada(self, _):
+    def test_guia_solo_en_pdf_sin_datos_es_aviso(self, _):
         adjuntos = [a for a in self.adjuntos_ok() if a[0] != '20512345678-09-EG01-2.xml']
         [sol] = self.enviar(CUERPO, adjuntos)
         g2 = GuiaCliente.objects.get(serie='EG01', numero='2')
         self.assertEqual(g2.origen_datos, 'PDF')
         self.assertFalse(g2.datos_completos)
         self.assertEqual(g2.qr_texto, URL_B)
-        self.assertIn('EG01-2: no se pudieron leer sus datos', sol.observaciones)
+        self.assertFalse(sol.observada, sol.observaciones)  # v1.117.32: aviso, no observación
+        self.assertIn('EG01-2: no se pudieron leer sus datos', sol.avisos)
+
+    def test_pedido_sin_guias_ni_adjuntos(self, _):
+        """v1.117.32: el pedido normal: RECOJO, ENTREGA, PRODUCTO y CANTIDAD; sin guías ni adjuntos."""
+        [sol] = self.enviar(SIN_GUIAS, [])
+        self.assertFalse(sol.observada, sol.observaciones)
+        self.assertEqual([(e['producto'], e['bultos']) for e in sol.entregas], [('Mochilas', 3), ('Monitores', 2)])
+        self.assertEqual(sol.bultos, 5)
+        self.assertEqual(sol.guias.count(), 0)
+        self.assertIn(sol, list(rr.pendientes(sol.fecha_recojo)))
+        destinos = srv.avance_recojo(sol)['destinos']
+        self.assertEqual([(d['clave'], d['productos'], d['bultos'], d['total']) for d in destinos],
+                         [('AREQUIPA|AREQUIPA', ['Mochilas'], 3, 0), ('TACNA|TACNA', ['Monitores'], 2, 0)])
+
+    def test_sin_producto_es_aviso(self, _):
+        [sol] = self.enviar(SIN_GUIAS.replace('PRODUCTO: Monitores\n', ''), [])
+        self.assertFalse(sol.observada, sol.observaciones)
+        self.assertIn('no dice el tipo de producto', sol.avisos)
 
     def test_sin_formato_queda_observada_y_fuera_de_ruta(self, _):
         [sol] = self.enviar('Hola, tenemos carga.', [('a.xml', xml_guia('EG01', 9), XML)])
@@ -203,7 +249,7 @@ class CorreoConFormatoTest(Base):
         h = libro.active
         h.append([t for _, t in pedido.COLUMNAS])
         h.append(['Av. Los Frutales 450', 'La Molina', 'Rosa', '', 'Av. Ejército 100', 'Arequipa - Arequipa - '
-                  'Arequipa', 'EG01-1', 2])
+                  'Arequipa', 'Mochilas', 2])
         salida = io.BytesIO()
         libro.save(salida)
         [sol] = self.enviar('Adjunto el pedido.', [
@@ -212,6 +258,7 @@ class CorreoConFormatoTest(Base):
             ('20512345678-09-EG01-1.pdf', pdf_guia('EG01', 1, URL_A), PDF)])
         self.assertFalse(sol.observada, sol.observaciones)
         self.assertEqual(sol.almacen_ubigeo, '150114')
+        self.assertEqual(sol.entregas[0]['producto'], 'Mochilas')
         self.assertEqual(GuiaCliente.objects.get(numero='1').qr_texto, URL_A)
 
 
@@ -252,15 +299,64 @@ class RecojoPorDestinoTest(Base):
             srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino=self.tacna)
         self.assertEqual(GuiaCliente.objects.get(qr_texto=URL_A).estado.codigo, 'ATENDIDO')
 
-    def test_guia_que_no_vino_en_el_pedido(self, _):
+    def test_guia_que_no_vino_en_el_pedido_entra_al_escanearla(self, _):
+        """v1.117.32: SUNAT no responde: la guía entra igual a la solicitud, en el destino elegido, con sus datos
+        pendientes (sin esperar a SUNAT dos veces)."""
         otra = URL_A.replace('QUFB', 'WFla')
-        for f in (srv.verificar, srv.registrar_recojo):
-            with self.subTest(f=f.__name__), self.assertRaisesMessage(srv.ErrorOperador, 'no vino adjunta en el pedido'):
-                if f is srv.verificar:
-                    f(self.admin, 'RECOJO', otra, solicitud=self.sol, destino=self.arequipa)
-                else:
-                    f(self.admin, otra, solicitud=self.sol, destino=self.arequipa)
-        self.assertEqual(GuiaCliente.objects.count(), 3)
+        with patch('operador_logistico.lector_qr.obtener_datos_de_enlace', return_value=None) as sunat:
+            info = srv.verificar(self.admin, 'RECOJO', otra, solicitud=self.sol, destino=self.arequipa)
+            self.assertIn('datos pendientes', info['detalle'])
+            g = srv.registrar_recojo(self.admin, otra, solicitud=self.sol, destino=self.arequipa)
+        self.assertLessEqual(sunat.call_count, 2)
+        g.refresh_from_db()
+        self.assertEqual((g.solicitud, g.serie, g.estado.codigo, g.departamento), (self.sol, 'QR', 'CONFIRMADO',
+                                                                                  'AREQUIPA'))
+        self.assertTrue(g.entrega_direccion.startswith('Av. Ejército 100'))
+        self.assertEqual(GuiaCliente.objects.count(), 4)
+        d = srv.avance_recojo(self.sol)['destinos'][0]
+        self.assertEqual((d['clave'], d['recogidas']), (self.arequipa, 1))
+
+    def test_sunat_dice_otro_destino(self, _):
+        from .tests import xml_guia as xg
+        datos = lector_qr.leer_documento(xg('EG09', 5, ubigeo='230101', direccion='Tacna'))
+        otra = URL_A.replace('QUFB', 'WFlb')
+        with patch('operador_logistico.lector_qr.obtener_datos_de_enlace', return_value=datos):
+            with self.assertRaisesMessage(srv.ErrorOperador, 'va a TACNA, no a AREQUIPA'):
+                srv.verificar(self.admin, 'RECOJO', otra, solicitud=self.sol, destino=self.arequipa)
+            with self.assertRaisesMessage(srv.ErrorOperador, 'va a TACNA'):
+                srv.registrar_recojo(self.admin, otra, solicitud=self.sol, destino=self.arequipa)
+            g = srv.registrar_recojo(self.admin, otra, solicitud=self.sol, destino=self.tacna)
+        self.assertEqual((g.serie, g.numero, g.departamento), ('EG09', '5', 'TACNA'))
+
+    def test_quitar_la_guia_escaneada_por_error(self, _):
+        g = srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino=self.arequipa)
+        d = srv.avance_recojo(self.sol)['destinos'][0]
+        self.assertEqual(d['escaneadas'], [{'id': g.pk, 'numero': 'EG01-1', 'quitar': True}])
+        self.client.force_login(self.admin)
+        j = self.client.post(reverse('operador_logistico:movil_quitar'), {'solicitud': self.sol.pk, 'id': g.pk}).json()
+        self.assertTrue(j['ok'], j)
+        self.assertEqual(j['mensaje'], f'Guía EG01-1 quitada de {self.sol.numero}')
+        self.assertFalse(GuiaCliente.objects.filter(pk=g.pk).exists())
+        self.assertEqual(j['recojo']['destinos'][0]['escaneadas'], [])
+        self.assertTrue(self.sol.bitacora.filter(detalle='Guía EG01-1 quitada (escaneada por error)').exists())
+        # desde la solicitud en el ERP
+        g2 = GuiaCliente.objects.get(qr_texto=URL_B)
+        url = reverse('operador_logistico:solicitud', args=[self.sol.pk])
+        self.assertContains(self.client.get(url), 'Quitar la guía EG01-2')
+        r = self.client.post(url, {'accion': 'quitar_guia', 'guia': g2.pk}, follow=True)
+        self.assertContains(r, f'Guía EG01-2 quitada de la solicitud {self.sol.numero}.')
+        self.assertEqual(self.sol.guias.count(), 1)
+
+    def test_no_se_quita_la_que_ya_tiene_guia_transportista(self, _):
+        from logistica.models import Conductor, Vehiculo
+        g = srv.registrar_recojo(self.admin, URL_C, solicitud=self.sol, destino=self.tacna)
+        srv.emitir_transportista_recojo(self.sol, self.admin, Vehiculo.objects.create(placa='A7A897'),
+                                        Conductor.objects.create(numero_doc='44799506', nombres='Luis',
+                                                                 apellidos='García', licencia='Q44799506'))
+        g.refresh_from_db()
+        self.assertFalse(srv.puede_quitarse(g))
+        with self.assertRaisesMessage(srv.ErrorOperador, 'ya tiene su guía transportista'):
+            srv.quitar_guia(g, self.admin)
 
     def test_lista_corta_por_destino(self, _):
         self.assertEqual(len(srv.pendientes(self.admin, 'RECOJO', self.sol, self.tacna)), 1)
@@ -307,6 +403,15 @@ class TransportistaRecojoTest(Base):
         with self.assertRaisesMessage(srv.ErrorOperador, 'No hay guías recogidas'):
             srv.emitir_transportista_recojo(self.sol, self.admin, self.vehiculo, self.conductor)
 
+    def test_el_producto_del_pedido_va_en_la_guia_transportista(self):
+        self.sol.entregas = [dict(e, producto='Mochilas y cartucheras') if e['ubigeo'] == '040101' else e
+                             for e in self.sol.entregas]
+        self.sol.save(update_fields=['entregas'])
+        srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino='AREQUIPA|AREQUIPA')
+        [gr] = srv.emitir_transportista_recojo(self.sol, self.admin, self.vehiculo, self.conductor)
+        self.assertEqual([i.descripcion for i in gr.items.all()],
+                         ['MOCHILAS Y CARTUCHERAS SEGÚN GUÍA NRO. EG01-1'])
+
     def test_solo_las_recogidas_y_desde_la_pantalla(self):
         with self.assertRaisesMessage(srv.ErrorOperador, 'No hay guías recogidas'):
             srv.emitir_transportista_recojo(self.sol, self.admin, self.vehiculo, self.conductor)
@@ -327,6 +432,8 @@ class PantallasPedidoTest(Base):
         self.client.force_login(self.admin)
         r = self.client.get(reverse('operador_logistico:formato_pedido'))
         self.assertContains(r, 'RECOJO: Av. Los Frutales 450')
+        self.assertContains(r, 'PRODUCTO: Mochilas y cartucheras')
+        self.assertContains(r, 'No lleva guías')
         r = self.client.get(reverse('operador_logistico:plantilla_pedido'))
         self.assertEqual(r.status_code, 200)
         self.assertEqual(pedido.leer_excel(r.content)['recojos'][0]['ubigeo'], '150114')
@@ -344,6 +451,21 @@ class PantallasPedidoTest(Base):
         self.client.post(url, {'accion': 'levantar', 'detalle': 'Corregido'})
         sol.refresh_from_db()
         self.assertFalse(sol.observada)
+
+    def test_rutas_avisan_las_de_otro_dia_y_las_observadas(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        hoy = timezone.localdate()
+        manana = srv.crear_solicitud(self.cliente, 'MANUAL', mensaje='x', unir=False, fecha=hoy + timedelta(days=1))
+        obs = srv.crear_solicitud(self.cliente, 'MANUAL', mensaje='y', unir=False)
+        entrada.observar(obs, ['Falta la dirección de recojo.'])
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse('operador_logistico:rutas'), {'fecha': hoy.isoformat()})
+        self.assertContains(r, 'Pedidas para otro día')
+        self.assertContains(r, manana.numero)
+        self.assertContains(r, f'?fecha={(hoy + timedelta(days=1)).isoformat()}')
+        self.assertContains(r, '1 solicitud observada')
 
     def test_cargar_el_pdf_de_la_guia_desde_la_solicitud(self):
         from django.core.files.uploadedfile import SimpleUploadedFile

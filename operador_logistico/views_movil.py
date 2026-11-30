@@ -39,6 +39,7 @@ def movil(request):
                  'registrar': reverse('operador_logistico:movil_registrar'),
                  'salida': reverse('operador_logistico:movil_salida'),
                  'terminar': reverse('operador_logistico:movil_terminar'),
+                 'quitar': reverse('operador_logistico:movil_quitar'),
                  'sistema': reverse('operador_logistico:tablero')},
     }
     # v1.117.15: la ruta de recojo de hoy del operador, en orden y con el botón de Google Maps
@@ -163,6 +164,30 @@ def terminar_recojo(request):
     if faltan:
         texto += f' · sin escanear: {", ".join(g.numero_completo for g in faltan)}'
     return _json({'ok': True, 'mensaje': texto})
+
+
+@login_required
+@require_POST
+def quitar_guia(request):
+    """v1.117.32: el operador quita la guía que escaneó por error en la solicitud que está recogiendo."""
+    if not puede(request.user, 'operador_logistico.operar'):
+        raise PermissionDenied
+    from .models import GuiaCliente
+    P = request.POST
+    sol = _solicitud(P)
+    guia = GuiaCliente.objects.filter(pk=_ident(request) or 0).select_related('solicitud').first()
+    if sol is None or guia is None or guia.solicitud_id != sol.pk:
+        return _json({'ok': False, 'mensaje': 'Esa guía ya no está en la solicitud.', **_recojo(request.user, 'RECOJO',
+                                                                                                 sol)})
+    if sol.estado != 'ASIGNADO':
+        return _json({'ok': False, 'mensaje': f'La solicitud {sol.numero} ya se cerró: pida a logística que quite la '
+                                              f'guía.'})
+    try:
+        _, numero = srv.quitar_guia(guia, request.user, origen='ESCANEO')
+    except srv.ErrorOperador as exc:
+        return _json({'ok': False, 'mensaje': str(exc), **_recojo(request.user, 'RECOJO', _fresca(sol))})
+    return _json({'ok': True, 'mensaje': f'Guía {numero} quitada de {sol.numero}',
+                  **_recojo(request.user, 'RECOJO', _fresca(sol))})
 
 
 @login_required
