@@ -648,7 +648,7 @@ def _poner_entrega(guia, elegida, destino):
 def quitar_guia(guia, usuario=None, origen='PANTALLA'):
     """v1.117.32: quita la guía que se escaneó por error (de otro cliente, otro destino o repetida): sale de su
     solicitud, de su despacho en armado y de la cotización en borrador, y queda en la bitácora de la solicitud."""
-    guia = GuiaCliente.objects.select_for_update().select_related('estado', 'solicitud', 'consolidado').get(pk=guia.pk)
+    guia = GuiaCliente.objects.select_for_update(of=('self',)).select_related('estado', 'solicitud', 'consolidado').get(pk=guia.pk)
     if guia.guia_transportista_id:
         raise ErrorOperador(f'La guía {guia.numero_completo} ya tiene su guía transportista '
                             f'{guia.guia_transportista.serie}-{guia.guia_transportista.numero}: anúlela primero.')
@@ -757,7 +757,7 @@ def registrar_guia_manual(usuario, solicitud, serie='', numero='', bultos=None, 
         raise ErrorOperador('Revise los bultos y el peso: solo números.')
     if bultos <= 0 or peso <= 0:
         raise ErrorOperador('Indique los bultos y el peso (kg) que dice la guía.')
-    guia = GuiaCliente.objects.select_for_update().select_related('estado', 'solicitud') \
+    guia = GuiaCliente.objects.select_for_update(of=('self',)).select_related('estado', 'solicitud') \
         .filter(emisor_ruc=ruc, tipo='09', serie=serie, numero=numero).first()
     if not destino and guia is not None and guia.departamento:  # ya escaneada en su destino
         destino = clave_destino(guia)
@@ -846,7 +846,7 @@ def _bultos(valor):
 def asignar_solicitud(solicitud, operador=None, fecha=None, usuario=None):
     """v1.117.35: logística asigna el operador de recojo y la fecha del recojo (sugerida: la pedida o el día en que
     llegó el correo). Queda en la bitácora."""
-    sol = SolicitudRecojo.objects.select_for_update().select_related('ruta').get(pk=solicitud.pk)
+    sol = SolicitudRecojo.objects.select_for_update(of=('self',)).select_related('ruta').get(pk=solicitud.pk)
     if sol.estado != 'ASIGNADO':
         raise ErrorOperador(f'La solicitud {sol.numero} ya no está por recoger ({sol.get_estado_display()}).')
     fecha = fecha or sol.fecha_recojo or timezone.localdate(sol.creado)

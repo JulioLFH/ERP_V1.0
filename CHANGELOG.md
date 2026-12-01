@@ -3,6 +3,9 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.43 — 01/12/2026 · Operador logístico: corrige el error al asignar el operador en la solicitud
+- **Solicitud:** al asignar el operador y la fecha del recojo salía «Ocurrió un error inesperado» (500) en las empresas con base PostgreSQL. Lo mismo podía pasar al escanear una guía o al quitar una guía escaneada por error. Ahora se bloquea solo la solicitud o la guía que se está cambiando.
+
 ## v1.117.42 — 01/12/2026 · Compras: una factura con varios conceptos, cada línea a su cuenta contable
 - **Registro de compras:** cada línea tiene su **cuenta contable** (columna nueva). Una factura con varios conceptos (ej. mantenimiento a 6361 y útiles a 6561) reparte el gasto en el asiento por la cuenta de cada línea; la línea sin cuenta va, como antes, a la cuenta de la compra o a la del producto. El IGV sin crédito fiscal y el reparto en centros de costo se aplican a cada cuenta en proporción.
 - Los productos de almacén siguen yendo a su cuenta de compra (ingresan a existencias): no admiten cuenta propia en la línea.
