@@ -58,10 +58,11 @@ class TransferenciaEntreMonedasTest(TestCase):
         self.assertIn('T.C. 3.8', salida.glosa)
         lineas = self.asiento(salida)
         banco_usd = next(l for l in lineas if l.debe_me)
-        self.assertEqual((banco_usd.debe, banco_usd.debe_me), (D('3750.00'), D('1000.00')))  # al T.C. del día
+        # v1.117.38: compra de dólares al T.C. pactado, sin diferencia de cambio
+        self.assertEqual((banco_usd.debe, banco_usd.debe_me), (D('3800.00'), D('1000.00')))
         self.assertIn(D('3800.00'), [l.haber for l in lineas])  # sale del banco en soles
-        dif = next(l for l in lineas if l.glosa == 'Diferencia de cambio')
-        self.assertEqual(dif.debe, D('50.00'))  # pagó 3.80 contra 3.75 del día: pérdida
+        self.assertFalse([l for l in lineas if l.glosa == 'Diferencia de cambio'])
+        self.assertEqual(lineas[0].asiento.tipo_cambio, D('3.800'))
         self.assertEqual(sum(l.debe for l in lineas), sum(l.haber for l in lineas))
 
     def test_de_dolares_a_soles_llega_monto_por_tc(self):
@@ -72,9 +73,9 @@ class TransferenciaEntreMonedasTest(TestCase):
         self.assertEqual(entrada.monto, D('3780.00'))
         lineas = self.asiento(salida)
         banco_usd = next(l for l in lineas if l.haber_me)
-        self.assertEqual((banco_usd.haber, banco_usd.haber_me), (D('3750.00'), D('1000.00')))
-        dif = next(l for l in lineas if l.glosa == 'Diferencia de cambio')
-        self.assertEqual(dif.haber, D('30.00'))  # vendió a 3.78 contra 3.75 del día: ganancia
+        self.assertEqual((banco_usd.haber, banco_usd.haber_me), (D('3780.00'), D('1000.00')))  # al T.C. pactado
+        self.assertIn(D('3780.00'), [l.debe for l in lineas])  # llega al banco en soles
+        self.assertFalse([l for l in lineas if l.glosa == 'Diferencia de cambio'])
         self.assertEqual(sum(l.debe for l in lineas), sum(l.haber for l in lineas))
 
     def test_la_pantalla_muestra_el_tipo_de_cambio(self):

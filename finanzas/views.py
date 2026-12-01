@@ -498,7 +498,8 @@ def transferencia(request):
     return render(request, 'finanzas/transferencia.html', {
         'form': form, 'titulo': 'Transferencia entre cuentas / depósito de caja', 'monedas': monedas,
         'ayuda': 'El monto es el que sale de la cuenta origen. Entre una cuenta en soles y otra en dólares indique el '
-                 'tipo de cambio que aplicó el banco: la diferencia con el T.C. del día va a diferencia de cambio.'})
+                 'tipo de cambio que aplicó el banco: es una compra o venta de dólares y se registra a ese T.C., '
+                 'sin diferencia de cambio.'})
 
 
 # ---------------------------------------------------------------- conciliación bancaria
