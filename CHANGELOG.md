@@ -3,6 +3,10 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.41 — 01/12/2026 · Operador logístico: el transporte del recojo se elige una sola vez, en la ruta
+- **Ruta de recojo:** al asignar la ruta se eligen el operador, la **fecha de recojo** (editable; se muestra la pedida en el correo y un clic «usar esa fecha» la pone), el **vehículo** y el **conductor** registrados en Logística. Sin vehículo va la placa habitual del operador; sin conductor, el conductor que es ese operador. Si cambia la fecha (solo mientras se arma), sus solicitudes pasan a ese día y queda en su bitácora. La hoja de ruta muestra el conductor.
+- **Guía transportista del recojo:** el vehículo y el conductor ya vienen puestos desde la ruta (no se vuelven a escribir); se cambian solo si el recojo lo hizo otra unidad.
+
 ## v1.117.40 — 01/12/2026 · Tesorería: un banco ya no se crea solo con el nombre
 - **Nueva cuenta de caja / banco:** al dar Enter o Guardar con solo el nombre, el banco se creaba sin entidad ni número de cuenta. Ahora, si es banco, pide el **banco** y el **número de cuenta** (la caja no los pide).
 - **Nombre repetido:** si ya existe una cuenta con el mismo nombre en la misma moneda (aunque esté inactiva), avisa en el campo y no crea una segunda igual; con el mismo nombre en otra moneda (ej. BBVA soles y BBVA dólares) sí se puede.

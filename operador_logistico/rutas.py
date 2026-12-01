@@ -420,20 +420,56 @@ def ordenar_por_cercania(ruta):
 
 
 @transaction.atomic
-def asignar(ruta, operador=None, placa=''):
-    """Operador y placa de la ruta; sus paradas quedan asignadas a ese operador (lo ve en el celular). Si cambia el
-    operador y tiene dirección, las paradas pendientes se reordenan saliendo de su casa. Sin placa, la habitual."""
+def conductor_de(operador):
+    """v1.117.41: el conductor registrado en Logística que es ese usuario (por su trabajador), si lo hay."""
+    if operador is None:
+        return None
+    from logistica.models import Conductor
+    return Conductor.objects.filter(activo=True, trabajador__usuario=operador).first()
+
+
+@transaction.atomic
+def asignar(ruta, operador=None, placa='', conductor=None, fecha=None, usuario=None):
+    """Operador, fecha, placa y conductor de la ruta; sus paradas quedan asignadas a ese operador (lo ve en el
+    celular). Si cambia el operador y tiene dirección, las paradas pendientes se reordenan saliendo de su casa. Sin
+    placa, la habitual; sin conductor, el del operador. v1.117.41: la placa y el conductor van a la guía transportista
+    del recojo (no se vuelven a pedir) y la fecha se puede cambiar mientras la ruta se arma: sus solicitudes pasan a
+    esa fecha y queda en su bitácora."""
+    from .models import BitacoraEstado
     _editable(ruta)
     cambia = ruta.operador_id != (operador.pk if operador else None)
     placa = (placa or '').strip().upper()[:15]
     if not placa and operador is not None:
         ficha = OperadorRecojo.objects.filter(usuario=operador).first()
         placa = (ficha.placa if ficha else '').upper()[:15]
-    ruta.operador, ruta.placa = operador, placa
-    ruta.save(update_fields=['operador', 'placa'])
-    ruta.paradas.filter(estado='ASIGNADO').update(operador=operador)
+    if conductor is None:
+        conductor = conductor_de(operador)
+    campos = ['operador', 'placa', 'conductor']
+    nueva_fecha = fecha is not None and fecha != ruta.fecha
+    if nueva_fecha:
+        if ruta.estado != 'ARMANDO':
+            raise ErrorRuta(f'La ruta {ruta.numero} ya salió: no se puede cambiar su fecha.')
+        ruta.fecha = fecha
+        campos.append('fecha')
+    ruta.operador, ruta.placa, ruta.conductor = operador, placa, conductor
+    ruta.save(update_fields=campos)
+    pendientes_ruta = ruta.paradas.filter(estado='ASIGNADO')
+    pendientes_ruta.update(operador=operador)
+    if nueva_fecha:
+        pendientes_ruta.update(fecha_recojo=fecha)
+        quien = (operador.get_full_name() or operador.username) if operador else 'cualquier operador'
+        for sol in pendientes_ruta:
+            BitacoraEstado.objects.create(solicitud=sol, de=sol.get_estado_display(), a=sol.get_estado_display(),
+                                          usuario=usuario if _es_usuario(usuario) else None, origen='PANTALLA',
+                                          detalle=f'Ruta {ruta.numero}: {quien} · recojo el {fecha:%d/%m/%Y}'[:250])
     if cambia and salida_de(operador):
         ordenar_por_cercania(ruta)
+
+
+def fecha_sugerida(ruta):
+    """v1.117.41: la fecha que pidieron en el correo las solicitudes pendientes de la ruta (la más temprana)."""
+    fechas = [f for f in ruta.paradas.filter(estado='ASIGNADO').values_list('fecha_recojo', flat=True) if f]
+    return min(fechas) if fechas else None
 
 
 def iniciar(ruta):

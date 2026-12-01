@@ -1,6 +1,6 @@
 """Pantallas de escritorio del operador logístico: solicitudes, guías de los clientes, tablero por destino,
 consolidados, bitácora, costo por guía y configuración (clientes autorizados, maestro de estados)."""
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -99,8 +99,6 @@ def solicitud(request, pk):
         accion = request.POST.get('accion')
         try:
             if accion == 'asignar':  # v1.117.35: con la fecha del recojo
-                from datetime import date
-
                 from django.contrib.auth.models import User
                 operador = User.objects.filter(pk=request.POST.get('operador') or 0, is_active=True).first()
                 try:
@@ -181,7 +179,7 @@ def solicitud(request, pk):
 
     from logistica.models import Conductor, Vehiculo
     por_emitir = srv.por_emitir_transportista(sol)
-    placa = (sol.ruta.placa if sol.ruta_id else '') or ''
+    vehiculo_ruta, conductor_ruta = srv.transporte_del_recojo(sol) if por_emitir else (None, None)
     guias = list(sol.guias.select_related('estado', 'consolidado', 'operador_destino', 'guia_transportista'))
     for g in guias:  # v1.117.32: la escaneada por error se puede quitar
         g.quitable = srv.puede_quitarse(g)
@@ -190,7 +188,8 @@ def solicitud(request, pk):
         'fecha_sugerida': sol.fecha_recojo or timezone.localdate(sol.creado),  # v1.117.35: o el día del correo
         'agencia': srv.guias_agencia_de_solicitud(sol),
         'por_emitir': por_emitir, 'vehiculos': Vehiculo.objects.filter(activo=True) if por_emitir else [],
-        'conductores': Conductor.objects.filter(activo=True) if por_emitir else [], 'placa': placa.upper(),
+        'conductores': Conductor.objects.filter(activo=True) if por_emitir else [],
+        'vehiculo_ruta': vehiculo_ruta, 'conductor_ruta': conductor_ruta,  # v1.117.41: los de la ruta
         'transportistas': sorted({g.guia_transportista for g in sol.guias.select_related('guia_transportista')
                                   if g.guia_transportista_id}, key=lambda x: x.pk),
         'bitacora': sol.bitacora.select_related('usuario'),
@@ -539,7 +538,6 @@ def configuracion(request):
 
 # ---------------------------------------------------------------- rutas de recojo (v1.117.15)
 def _fecha_get(valor):
-    from datetime import date
     try:
         return date.fromisoformat(valor or '')
     except ValueError:
@@ -548,8 +546,10 @@ def _fecha_get(valor):
 
 @login_required
 def rutas(request):
-    """Ruta de recojo del día: sugerencia por zona y cercanía, ajuste a mano, operador y placa."""
+    """Ruta de recojo del día: sugerencia por zona y cercanía, ajuste a mano, operador, fecha, placa y conductor."""
     from django.contrib.auth.models import User
+
+    from logistica.models import Conductor, Vehiculo
     from . import rutas as rr
     from .models import RutaRecojo
     fecha = _fecha_get(request.POST.get('fecha') or request.GET.get('fecha'))
@@ -582,10 +582,20 @@ def rutas(request):
                 rr.ordenar_por_cercania(ruta)
                 messages.success(request, f'{ruta.numero}: paradas ordenadas por cercanía.')
             elif accion == 'asignar':
+                from logistica.models import Conductor
                 operador = User.objects.filter(pk=P.get('operador') or 0, is_active=True).first()
-                rr.asignar(ruta, operador, P.get('placa', ''))
+                conductor = Conductor.objects.filter(pk=P.get('conductor') or 0, activo=True).first()
+                try:  # v1.117.41: fecha de la ruta, editable (sugerida: la pedida en el correo)
+                    dia = date.fromisoformat(P['fecha_ruta']) if P.get('fecha_ruta') else None
+                except ValueError:
+                    raise rr.ErrorRuta('Indique la fecha del recojo.')
+                rr.asignar(ruta, operador, P.get('placa', ''), conductor, dia, request.user)
+                fecha = ruta.fecha
                 messages.success(request, f'{ruta.numero}: asignada a '
-                                          f'{(operador.get_full_name() or operador.username) if operador else "nadie"}.')
+                                          f'{(operador.get_full_name() or operador.username) if operador else "nadie"}'
+                                          f' · recojo el {ruta.fecha:%d/%m/%Y}'
+                                          f'{" · " + ruta.placa if ruta.placa else ""}'
+                                          f'{" · " + str(ruta.conductor) if ruta.conductor_id else ""}.')
             elif accion == 'iniciar':
                 rr.iniciar(ruta)
                 messages.success(request, f'{ruta.numero} en curso: el operador la ve en el celular.')
@@ -598,9 +608,10 @@ def rutas(request):
         return redirect(f"{request.path}?fecha={fecha.isoformat()}")
     perfiles = {p.tercero_id: p for p in ClienteLogistico.objects.all()}
     lista = []
-    for r in RutaRecojo.objects.filter(fecha=fecha).select_related('operador'):
+    for r in RutaRecojo.objects.filter(fecha=fecha).select_related('operador', 'conductor'):
         paradas = [rr.detalle(s, perfiles.get(s.cliente_id)) for s in r.paradas_en_orden()]
         lista.append({'r': r, 'paradas': paradas, 'kg': sum((d['kg'] for d in paradas), 0),
+                      'pedida': rr.fecha_sugerida(r), 'vehiculo': srv.vehiculo_por_placa(r.placa),
                       'bultos': sum(d['bultos'] for d in paradas),
                       'hechas': sum(1 for d in paradas if d['sol'].estado != 'ASIGNADO'),
                       'google': rr.enlace_google(r, paradas), 'origen': rr.origen(r)})
@@ -614,6 +625,7 @@ def rutas(request):
         'observadas': rr.observadas().count(), 'operadores': operadores, 'cfg': ConfigOperador.actual(),
         'base': rr.base(), 'planificar': puede(request.user, 'operador_logistico.planificar'),
         'con_salida': len(rr.operadores_libres(fecha)), 'grupos': grupos, 'transportistas': _transportistas(),
+        'vehiculos': Vehiculo.objects.filter(activo=True), 'conductores': Conductor.objects.filter(activo=True),
         'abiertas': [x['r'] for x in lista if x['r'].estado != 'CERRADA']})
 
 

@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from . import lector_qr, xml_guias
 from .models import (BitacoraEstado, ClienteLogistico, ConfigOperador, Consolidado, EstadoLogistico, GuiaCliente,
-                     RemitenteAutorizado, SolicitudRecojo, solo_digitos)
+                     OperadorRecojo, RemitenteAutorizado, SolicitudRecojo, solo_digitos)
 
 D0 = Decimal('0')
 # orden del flujo normal (para no retroceder por un escaneo repetido)
@@ -1277,6 +1277,34 @@ def por_emitir_transportista(solicitud):
 
 
 @transaction.atomic
+def transporte_del_recojo(solicitud):
+    """v1.117.41: (vehículo, conductor) de Logística con que se hizo el recojo, tomados de su ruta (placa y conductor
+    elegidos al asignarla) o, si no, de la placa habitual y el conductor del operador. Para no pedirlos dos veces."""
+    from .rutas import conductor_de
+    ruta = solicitud.ruta if solicitud.ruta_id else None
+    operador = (ruta.operador if ruta and ruta.operador_id else None) or solicitud.operador or solicitud.atendida_por
+    placa = (ruta.placa if ruta else '') or ''
+    if not placa and operador is not None:
+        ficha = OperadorRecojo.objects.filter(usuario=operador).first()
+        placa = ficha.placa if ficha else ''
+    vehiculo = vehiculo_por_placa(placa)
+    conductor = (ruta.conductor if ruta and ruta.conductor_id and ruta.conductor.activo else None) or         conductor_de(operador)
+    return vehiculo, conductor
+
+
+def _placa_sin_guion(placa):
+    return ''.join(c for c in (placa or '') if c.isalnum()).upper()
+
+
+def vehiculo_por_placa(placa):
+    """El vehículo activo de Logística con esa placa (con o sin guion)."""
+    from logistica.models import Vehiculo
+    clave = _placa_sin_guion(placa)
+    if not clave:
+        return None
+    return next((v for v in Vehiculo.objects.filter(activo=True) if _placa_sin_guion(v.placa) == clave), None)
+
+
 def emitir_transportista_recojo(solicitud, usuario=None, vehiculo=None, conductor=None, fecha=None):
     """v1.117.31: la guía de remisión transportista (31) del recojo: la empresa traslada la mercadería del cliente
     desde su almacén hasta el punto de llegada de su guía. Una por cada punto de llegada (y destinatario) de las
@@ -1284,6 +1312,9 @@ def emitir_transportista_recojo(solicitud, usuario=None, vehiculo=None, conducto
     relacionados. Después, en la planificación por destino, la guía remitente de la empresa las agrupa por destino
     (emitir_consolidada). Devuelve las guías emitidas."""
     from logistica.models import DocumentoRelacionado, GuiaItem, GuiaRemision
+    if vehiculo is None or conductor is None:  # v1.117.41: los de la ruta del recojo
+        ruta_v, ruta_c = transporte_del_recojo(solicitud)
+        vehiculo, conductor = vehiculo or ruta_v, conductor or ruta_c
     if vehiculo is None or conductor is None:
         raise ErrorOperador('Elija el vehículo y el conductor que hicieron el recojo.')
     guias = por_emitir_transportista(solicitud)

@@ -658,3 +658,78 @@ class SeguimientoTest(TransportistaRecojoTest):
         self.assertContains(r, f'despacho <a href="{url}">{c.numero}</a>')
         r = self.client.post(url, {'accion': 'guia_agencia', 'numero': ''}, follow=True)
         self.assertContains(r, 'Adjunte el PDF o la foto de la guía de la agencia')
+
+
+class TransporteDeLaRutaTest(TransportistaRecojoTest):
+    """v1.117.41: el vehículo y el conductor se eligen una vez, al asignar la ruta (con su fecha, editable y sugerida
+    con la pedida en el correo), y la guía transportista del recojo los toma de ahí."""
+    test_una_guia_transportista_por_punto_de_llegada = None  # las de la clase base ya corren allí
+    test_el_producto_del_pedido_va_en_la_guia_transportista = None
+    test_solo_las_recogidas_y_desde_la_pantalla = None
+
+    def _ruta(self):
+        from django.utils import timezone
+        ruta = rr.nueva(timezone.localdate(), self.admin)
+        rr.agregar(self.sol, ruta)
+        return ruta
+
+    def test_la_guia_transportista_usa_el_vehiculo_y_conductor_de_la_ruta(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        ruta = self._ruta()
+        dia = timezone.localdate() + timedelta(days=3)
+        rr.asignar(ruta, self.admin, 'a7a-897', self.conductor, dia, self.admin)  # placa con guion: es la misma
+        ruta.refresh_from_db()
+        self.sol.refresh_from_db()
+        self.assertEqual((ruta.fecha, ruta.placa, ruta.conductor), (dia, 'A7A-897', self.conductor))
+        self.assertEqual((self.sol.fecha_recojo, self.sol.operador), (dia, self.admin))
+        self.assertTrue(self.sol.bitacora.filter(detalle=f'Ruta {ruta.numero}: {self.admin.username} · recojo el '
+                                                         f'{dia:%d/%m/%Y}').exists())
+        self.assertEqual(srv.transporte_del_recojo(self.sol), (self.vehiculo, self.conductor))
+        srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino='AREQUIPA|AREQUIPA')
+        [gr] = srv.emitir_transportista_recojo(self.sol, self.admin)  # sin volver a elegirlos
+        self.assertEqual((gr.vehiculo, gr.conductor), (self.vehiculo, self.conductor))
+
+    def test_sin_ruta_ni_eleccion_los_pide(self):
+        srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino='AREQUIPA|AREQUIPA')
+        with self.assertRaisesMessage(srv.ErrorOperador, 'Elija el vehículo y el conductor'):
+            srv.emitir_transportista_recojo(self.sol, self.admin)
+
+    def test_la_fecha_no_cambia_si_la_ruta_ya_salio(self):
+        from datetime import timedelta
+        ruta = self._ruta()
+        rr.asignar(ruta, self.admin)
+        rr.iniciar(ruta)
+        with self.assertRaisesMessage(rr.ErrorRuta, 'ya salió'):
+            rr.asignar(ruta, self.admin, fecha=ruta.fecha + timedelta(days=1))
+        rr.asignar(ruta, self.admin, fecha=ruta.fecha, conductor=self.conductor)  # misma fecha: sí
+        ruta.refresh_from_db()
+        self.assertEqual(ruta.conductor, self.conductor)
+
+    def test_pantallas_de_ruta_y_solicitud(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        ruta = self._ruta()
+        self.sol.fecha_recojo = timezone.localdate() + timedelta(days=1)
+        self.sol.save(update_fields=['fecha_recojo'])
+        self.client.force_login(self.admin)
+        url = reverse('operador_logistico:rutas')
+        r = self.client.get(url, {'fecha': ruta.fecha.isoformat()})
+        self.assertContains(r, 'name="fecha_ruta"')
+        self.assertContains(r, f'la pedida en el correo es el {self.sol.fecha_recojo:%d/%m/%Y}')
+        self.assertContains(r, 'usar esa fecha')
+        self.assertContains(r, f'<option value="{self.conductor.pk}">')
+        r = self.client.post(url, {'accion': 'asignar', 'ruta': ruta.pk, 'fecha': ruta.fecha.isoformat(),
+                                   'fecha_ruta': self.sol.fecha_recojo.isoformat(), 'operador': self.admin.pk,
+                                   'placa': 'A7A897', 'conductor': self.conductor.pk}, follow=True)
+        self.assertContains(r, f'recojo el {self.sol.fecha_recojo:%d/%m/%Y} · A7A897 · {self.conductor}')
+        self.assertContains(r, f'<option value="A7A897" selected>')
+        ruta.refresh_from_db()
+        self.assertEqual(ruta.fecha, self.sol.fecha_recojo)  # la ruta pasó al día pedido
+        srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino='AREQUIPA|AREQUIPA')
+        r = self.client.get(reverse('operador_logistico:solicitud', args=[self.sol.pk]))
+        self.assertContains(r, f'<option value="{self.vehiculo.pk}" selected>')
+        self.assertContains(r, f'<option value="{self.conductor.pk}" selected>')
+        self.assertContains(r, f'Ya vienen de la ruta {ruta.numero}')

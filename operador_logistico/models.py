@@ -295,6 +295,9 @@ class RutaRecojo(models.Model):
     operador = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                  related_name='rutas_recojo', verbose_name='Operador de recojo')
     placa = models.CharField('Placa de la unidad', max_length=15, blank=True)
+    conductor = models.ForeignKey('logistica.Conductor', on_delete=models.SET_NULL, null=True, blank=True,
+                                  related_name='+', verbose_name='Conductor',
+                                  help_text='Con la placa, va a la guía transportista del recojo')
     estado = models.CharField(max_length=8, choices=ESTADOS, default='ARMANDO')
     sugerida = models.BooleanField('Armada por la sugerencia', default=False, editable=False)
     creado = models.DateTimeField(default=timezone.now)

@@ -52,9 +52,10 @@
     {% if planificar and por_emitir %}<form method="post" class="mt-3 border-top pt-3">{% csrf_token %}<input type="hidden" name="accion" value="transportista">
       <b>Guía transportista del recojo</b> <span class="text-muted">({{ por_emitir|length }} guía(s) recogida(s) sin ella; una por punto de llegada)</span>
       <div class="row g-1 mt-1">
-        <div class="col-6"><label class="form-label mb-0" for="t-veh">Vehículo</label><select id="t-veh" name="vehiculo" class="form-select form-select-sm" required><option value="">—</option>{% for v in vehiculos %}<option value="{{ v.pk }}"{% if v.placa == placa %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
-        <div class="col-6"><label class="form-label mb-0" for="t-con">Conductor</label><select id="t-con" name="conductor" class="form-select form-select-sm" required><option value="">—</option>{% for c in conductores %}<option value="{{ c.pk }}">{{ c }}</option>{% endfor %}</select></div>
+        <div class="col-6"><label class="form-label mb-0" for="t-veh">Vehículo</label><select id="t-veh" name="vehiculo" class="form-select form-select-sm" required><option value="">—</option>{% for v in vehiculos %}<option value="{{ v.pk }}"{% if v.pk == vehiculo_ruta.pk %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
+        <div class="col-6"><label class="form-label mb-0" for="t-con">Conductor</label><select id="t-con" name="conductor" class="form-select form-select-sm" required><option value="">—</option>{% for c in conductores %}<option value="{{ c.pk }}"{% if c.pk == conductor_ruta.pk %} selected{% endif %}>{{ c }}</option>{% endfor %}</select></div>
       </div>
+      {% if vehiculo_ruta or conductor_ruta %}<div class="form-text mt-0">Ya vienen {% if sol.ruta %}de la ruta {{ sol.ruta.numero }}{% else %}del operador{% endif %} (no se vuelven a escribir); cámbielos solo si el recojo lo hizo otra unidad.</div>{% elif sol.ruta %}<div class="form-text mt-0">Elíjalos al asignar la ruta {{ sol.ruta.numero }} y aquí vendrán puestos.</div>{% endif %}
       {% if not vehiculos or not conductores %}<div class="form-text text-danger">Registre el vehículo y el conductor en Logística.</div>{% endif %}
       <button class="btn btn-sm btn-primary mt-2" data-confirmar="¿Emitir la(s) guía(s) transportista del recojo?">Emitir guía transportista</button>
     </form>{% endif %}

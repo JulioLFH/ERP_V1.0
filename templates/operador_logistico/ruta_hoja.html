@@ -10,7 +10,7 @@
     <div>{% include 'core/_logo_empresa.html' %}<h5 class="mb-0">{{ empresa.razon_social }}</h5><div class="small text-muted">{{ empresa.direccion }}</div></div>
     <div class="text-end"><h4 class="mb-1">Hoja de ruta de recojo {{ r.numero }}</h4>
       <div class="fs-6"><b>{{ r.zona }}</b> · {{ r.fecha|date:'d/m/Y' }}</div>
-      <div>Operador: {% if r.operador %}{{ r.operador.get_full_name|default:r.operador.username }}{% else %}—{% endif %}{% if r.placa %} · Placa {{ r.placa }}{% endif %}</div></div>
+      <div>Operador: {% if r.operador %}{{ r.operador.get_full_name|default:r.operador.username }}{% else %}—{% endif %}{% if r.placa %} · Placa {{ r.placa }}{% endif %}{% if r.conductor_id %} · Conductor {{ r.conductor }}{% endif %}</div></div>
   </div>
   <div class="d-flex gap-4 align-items-center mb-3">
     {% if google %}<div id="qr"></div>{% endif %}
