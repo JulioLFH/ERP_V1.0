@@ -3,6 +3,10 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.40 — 01/12/2026 · Tesorería: un banco ya no se crea solo con el nombre
+- **Nueva cuenta de caja / banco:** al dar Enter o Guardar con solo el nombre, el banco se creaba sin entidad ni número de cuenta. Ahora, si es banco, pide el **banco** y el **número de cuenta** (la caja no los pide).
+- **Nombre repetido:** si ya existe una cuenta con el mismo nombre en la misma moneda (aunque esté inactiva), avisa en el campo y no crea una segunda igual; con el mismo nombre en otra moneda (ej. BBVA soles y BBVA dólares) sí se puede.
+
 ## v1.117.38 — 01/12/2026 · Tesorería: la transferencia entre soles y dólares al T.C. pactado, sin diferencia de cambio
 - **Asiento de la transferencia entre una cuenta en soles y otra en dólares:** es una compra o venta de dólares al banco, así que se registra al **tipo de cambio pactado**: la cuenta en dólares va por los soles que realmente se pagaron o recibieron (con su importe en dólares) y ya no se genera pérdida (676) ni ganancia (776) por diferencia de cambio. La diferencia con el T.C. de cierre la reconoce el ajuste de fin de mes de las cuentas en dólares, como siempre.
 

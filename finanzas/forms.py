@@ -76,6 +76,21 @@ class CuentaForm(BootstrapMixin, forms.ModelForm):
         admite = data.get('tipo') == 'BANCO' and data.get('permite_sobregiro')
         if inicial is not None and inicial < 0 and not admite:
             self.add_error('saldo_inicial', 'El saldo inicial no puede ser negativo.')
+        # v1.117.40: un banco no se guarda solo con el nombre (al dar Enter quedaba sin entidad ni número)
+        if data.get('tipo') == 'BANCO':
+            if not data.get('banco'):
+                self.add_error('banco', 'Elija el banco.')
+            if not (data.get('numero') or '').strip():
+                self.add_error('numero', 'Indique el número de cuenta.')
+        # y no se repite el nombre en la misma moneda (dos cuentas iguales en la lista y en los reportes)
+        nombre = (data.get('nombre') or '').strip()
+        if nombre and data.get('moneda'):
+            otra = Cuenta.objects.filter(nombre__iexact=nombre, moneda=data['moneda']).exclude(
+                pk=self.instance.pk).first()
+            if otra is not None:
+                self.add_error('nombre', f'Ya existe la cuenta «{otra}»{"" if otra.activo else " (inactiva)"}. Si es '
+                                         'la misma, edítela desde la lista; si es otra cuenta del mismo banco, '
+                                         'agregue algo que la distinga (ej. «… cta. corriente» o los últimos dígitos).')
         # FIN-11: número de cuenta único y CCI de 20 dígitos
         numero = (data.get('numero') or '').strip()
         if numero:
