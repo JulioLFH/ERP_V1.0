@@ -3,6 +3,10 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.36 — 30/11/2026 · Tesorería: transferencia entre cuentas en soles y en dólares
+- **Transferencia entre cuentas:** el monto es el que sale de la cuenta origen, en su moneda. Entre una cuenta en soles y otra en dólares se indica el **tipo de cambio pactado** con el banco (obligatorio solo en ese caso): de soles a dólares llega monto ÷ T.C. y de dólares a soles llega monto × T.C. La pantalla muestra lo que sale y lo que llega, y el T.C. queda en la glosa. Entre cuentas de la misma moneda no cambia nada.
+- **Asiento:** cada banco se registra al T.C. del día (el de dólares con su importe en dólares) y la diferencia con el T.C. pactado va a diferencia de cambio (pérdida 676 o ganancia 776).
+
 ## v1.117.35 — 30/11/2026 · Operador logístico: bultos al escanear, fecha al asignar y guías de la agencia
 - **Celular:** al escanear (o elegir de la lista) cada guía del recojo, el operador digita cuántos bultos o paquetes tiene; es obligatorio (rojo si falta) y también va en lo que se guarda sin señal. Los bultos quedan en la guía, en la bitácora («… · 17 bulto(s)»), en la cotización en borrador y en la guía de transportista del recojo.
 - **Asignar:** en la solicitud, al asignar el operador se indica la fecha del recojo; viene sugerida la pedida por el cliente o, si no la dio, el día en que llegó el correo. Queda en la bitácora. Si la solicitud ya está en una ruta de otro día, avisa que primero se quite de esa ruta.

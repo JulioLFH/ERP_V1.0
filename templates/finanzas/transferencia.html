@@ -1,0 +1,33 @@
+{% extends 'core/form.html' %}
+{% block despues %}
+{{ monedas|json_script:"monedas-data" }}
+<script nonce="{{ csp_nonce }}">
+(function () {
+  // v1.117.36: el T.C. solo entre cuentas de distinta moneda, con lo que llega a la cuenta destino
+  const monedas = JSON.parse(document.getElementById('monedas-data').textContent);
+  const origen = document.getElementById('id_origen'), destino = document.getElementById('id_destino');
+  const monto = document.getElementById('id_monto'), tc = document.getElementById('id_tipo_cambio');
+  if (!origen || !destino || !monto || !tc) return;
+  const caja = tc.closest('[class^="col"]') || tc.parentElement;
+  const aviso = document.createElement('div');
+  aviso.className = 'form-text fw-semibold text-primary';
+  tc.insertAdjacentElement('afterend', aviso);
+  const simbolo = m => (m === 'USD' ? 'US$' : 'S/');
+  function ver() {
+    const mo = monedas[origen.value], md = monedas[destino.value];
+    const distinta = mo && md && mo !== md;
+    caja.style.display = distinta ? '' : 'none';
+    tc.required = !!distinta;
+    aviso.textContent = '';
+    const m = parseFloat(monto.value), t = parseFloat(tc.value);
+    if (distinta && m > 0 && t > 0) {
+      const llega = md === 'USD' ? m / t : m * t;
+      aviso.textContent = 'Salen ' + simbolo(mo) + ' ' + m.toFixed(2) + ' y llegan ' + simbolo(md) + ' ' +
+        llega.toLocaleString('es-PE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    }
+  }
+  [origen, destino, monto, tc].forEach(e => { e.addEventListener('change', ver); e.addEventListener('input', ver); });
+  ver();
+})();
+</script>
+{% endblock %}

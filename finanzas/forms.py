@@ -333,7 +333,12 @@ class TransferenciaForm(BootstrapMixin, forms.Form):
     origen = forms.ModelChoiceField(Cuenta.objects.filter(activo=True), label='Cuenta origen')
     destino = forms.ModelChoiceField(Cuenta.objects.filter(activo=True), label='Cuenta destino')
     fecha = forms.DateField()
-    monto = forms.DecimalField(max_digits=14, decimal_places=2, min_value=0.01)
+    monto = forms.DecimalField(label='Monto (en la moneda de la cuenta origen)', max_digits=14, decimal_places=2,
+                               min_value=0.01, help_text='Lo que sale de la cuenta origen')
+    tipo_cambio = forms.DecimalField(
+        label='Tipo de cambio pactado', max_digits=10, decimal_places=4, min_value=Decimal('0.0001'), required=False,
+        help_text='Solo entre cuentas de distinta moneda: soles por dólar que aplicó el banco. De soles a dólares '
+                  'llega monto ÷ T.C.; de dólares a soles llega monto × T.C.')
     numero_operacion = forms.CharField(label='N° operación', required=False)
     glosa = forms.CharField(required=False)
     sustento = SustentoField(required=False, label='Sustento (voucher de la transferencia o depósito)')
@@ -344,13 +349,29 @@ class TransferenciaForm(BootstrapMixin, forms.Form):
         self.fields['origen'].queryset = Cuenta.objects.filter(activo=True)
         self.fields['destino'].queryset = Cuenta.objects.filter(activo=True)
 
+    @staticmethod
+    def monto_destino(origen, destino, monto, tipo_cambio):
+        """v1.117.36: lo que llega a la cuenta destino. Misma moneda: el mismo monto; de soles a dólares, monto ÷ T.C.;
+        de dólares a soles, monto × T.C. (redondeado a 2 decimales)."""
+        if origen.moneda == destino.moneda:
+            return monto
+        valor = monto / tipo_cambio if destino.moneda == 'USD' else monto * tipo_cambio
+        return valor.quantize(Decimal('0.01'))
+
     def clean(self):
         data = super().clean()
         if data.get('origen') and data.get('origen') == data.get('destino'):
             raise forms.ValidationError('Las cuentas de origen y destino deben ser distintas.')
-        if data.get('origen') and data.get('destino') and data['origen'].moneda != data['destino'].moneda:
-            raise forms.ValidationError('Las cuentas deben ser de la misma moneda. Para cambiar soles a dólares '
-                                        'registre un egreso y un ingreso con el tipo de cambio pactado.')
+        if data.get('origen') and data.get('destino'):
+            if data['origen'].moneda == data['destino'].moneda:
+                data['tipo_cambio'] = None  # misma moneda: no hay cambio
+            elif not data.get('tipo_cambio'):
+                self.add_error('tipo_cambio', f'Obligatorio: la cuenta origen es en {data["origen"].moneda} y la '
+                                              f'destino en {data["destino"].moneda}. Indique el tipo de cambio que '
+                                              f'aplicó el banco.')
+            elif data.get('monto') and self.monto_destino(data['origen'], data['destino'], data['monto'],
+                                                          data['tipo_cambio']) <= 0:
+                self.add_error('monto', 'Con ese tipo de cambio no llega nada a la cuenta destino.')
         validar_periodo_abierto(self, 'fecha')
         validar_tesoreria(self, cuenta_campo='origen')
         if not data.get('numero_operacion') and not data.get('sustento'):

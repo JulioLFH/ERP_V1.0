@@ -471,6 +471,10 @@ def transferencia(request):
     if request.method == 'POST' and form.is_valid():
         d = form.cleaned_data
         glosa = d['glosa'] or f'Transferencia {d["origen"].nombre} → {d["destino"].nombre}'
+        llega = TransferenciaForm.monto_destino(d['origen'], d['destino'], d['monto'], d.get('tipo_cambio'))
+        if d.get('tipo_cambio'):  # v1.117.36: entre monedas el T.C. pactado queda en la glosa
+            glosa = f'{glosa} (T.C. {d["tipo_cambio"].normalize():f})'
+        glosa = glosa[:250]
         with transaction.atomic():
             salida = Movimiento.objects.create(
                 cuenta=d['origen'], fecha=d['fecha'], tipo='EGRESO', concepto='TRANSFERENCIA',
@@ -478,16 +482,23 @@ def transferencia(request):
                 creado_por=request.user)
             entrada = Movimiento.objects.create(
                 cuenta=d['destino'], fecha=d['fecha'], tipo='INGRESO', concepto='TRANSFERENCIA',
-                medio_pago='TRANSFERENCIA', numero_operacion=d['numero_operacion'], monto=d['monto'], glosa=glosa,
+                medio_pago='TRANSFERENCIA', numero_operacion=d['numero_operacion'], monto=llega, glosa=glosa,
                 transferencia_par=salida, creado_por=request.user)
             if d.get('sustento'):
                 from core.sustentos import guardar_archivo, vincular
                 archivo = guardar_archivo(d['sustento'], request.user)
                 vincular(salida, archivo, request.user, glosa)
                 vincular(entrada, archivo, request.user, glosa)
-        messages.success(request, f'Transferencia registrada ({salida.voucher} / {entrada.voucher}).')
+        simbolo = {'USD': 'US$'}
+        messages.success(request, f'Transferencia registrada ({salida.voucher} / {entrada.voucher}): salen '
+                                  f'{simbolo.get(salida.cuenta.moneda, "S/")} {salida.monto:,.2f} y llegan '
+                                  f'{simbolo.get(entrada.cuenta.moneda, "S/")} {entrada.monto:,.2f}.')
         return redirect('finanzas:movimientos')
-    return render(request, 'core/form.html', {'form': form, 'titulo': 'Transferencia entre cuentas / depósito de caja'})
+    monedas = dict(Cuenta.objects.filter(activo=True).values_list('pk', 'moneda'))
+    return render(request, 'finanzas/transferencia.html', {
+        'form': form, 'titulo': 'Transferencia entre cuentas / depósito de caja', 'monedas': monedas,
+        'ayuda': 'El monto es el que sale de la cuenta origen. Entre una cuenta en soles y otra en dólares indique el '
+                 'tipo de cambio que aplicó el banco: la diferencia con el T.C. del día va a diferencia de cambio.'})
 
 
 # ---------------------------------------------------------------- conciliación bancaria

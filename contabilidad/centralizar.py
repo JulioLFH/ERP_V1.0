@@ -341,9 +341,43 @@ def asiento_compra(c, cta):
 
 
 # ---------------------------------------------------------------- caja y bancos
+def _asiento_cambio_moneda(salida, entrada, cta, tc_func):
+    """v1.117.36: transferencia entre una cuenta en soles y otra en dólares con el T.C. pactado con el banco. Cada cuenta
+    se registra en soles al T.C. del día (la de dólares con su importe en dólares) y la diferencia entre lo que sale y
+    lo que llega va a diferencia de cambio (ganancia 776 / pérdida 676)."""
+    tc_dia = tc_func(salida.fecha)
+    a = Asiento(fecha=salida.fecha, libro='01', origen='TESORERIA', movimiento=salida, moneda='USD',
+                tipo_cambio=tc_dia, glosa=f'{salida.voucher} {salida.get_concepto_display()} {salida.glosa}'[:250])
+    b = Borrador(a, 'USD', tc_dia)
+
+    def en_soles(mov):
+        return r2(mov.monto * tc_dia) if mov.cuenta.moneda == 'USD' else mov.monto
+
+    def me(mov):
+        return mov.monto if mov.cuenta.moneda == 'USD' else None
+
+    sale, llega = en_soles(salida), en_soles(entrada)
+    doc = salida.numero_operacion
+    b.add(cuenta_caja(entrada.cuenta, cta), debe=llega, documento=doc, importe_me=me(entrada),
+          moneda=entrada.cuenta.moneda)
+    b.add(cuenta_caja(salida.cuenta, cta), haber=sale, documento=doc, importe_me=me(salida),
+          moneda=salida.cuenta.moneda)
+    if sale > llega:
+        b.add(cta['dif_cambio_perdida'], debe=sale - llega, documento=doc, glosa='Diferencia de cambio', moneda='PEN')
+    elif llega > sale:
+        b.add(cta['dif_cambio_ganancia'], haber=llega - sale, documento=doc, glosa='Diferencia de cambio',
+              moneda='PEN')
+    b.agregar_destinos()
+    return b.grabar()
+
+
 def asiento_movimiento(m, cta, tc_func):
     if m.concepto == 'TRANSFERENCIA' and m.tipo == 'INGRESO' and m.transferencia_par_id:
         return None  # se contabiliza una sola vez desde el egreso
+    if m.concepto == 'TRANSFERENCIA' and m.tipo == 'EGRESO':
+        par = Movimiento.objects.filter(transferencia_par=m).select_related('cuenta').first()
+        if par is not None and par.cuenta.moneda != m.cuenta.moneda:
+            return _asiento_cambio_moneda(m, par, cta, tc_func)
     usd = m.cuenta.moneda == 'USD'
     doc_obj = m.venta or m.compra or m.letra
     tc_dia = tc_func(m.fecha) if usd else Decimal('1')
