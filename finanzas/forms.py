@@ -332,11 +332,12 @@ class OperacionMultipleForm(BootstrapMixin, forms.Form):
 class TransferenciaForm(BootstrapMixin, forms.Form):
     origen = forms.ModelChoiceField(Cuenta.objects.filter(activo=True), label='Cuenta origen')
     destino = forms.ModelChoiceField(Cuenta.objects.filter(activo=True), label='Cuenta destino')
-    fecha = forms.DateField()
     monto = forms.DecimalField(label='Monto (en la moneda de la cuenta origen)', max_digits=14, decimal_places=2,
                                min_value=0.01, help_text='Lo que sale de la cuenta origen')
+    fecha = forms.DateField()
     tipo_cambio = forms.DecimalField(
-        label='Tipo de cambio pactado', max_digits=10, decimal_places=4, min_value=Decimal('0.0001'), required=False,
+        label='Tipo de cambio pactado (solo entre soles y dólares)', max_digits=10, decimal_places=4,
+        min_value=Decimal('0.0001'), required=False,
         help_text='Solo entre cuentas de distinta moneda: soles por dólar que aplicó el banco. De soles a dólares '
                   'llega monto ÷ T.C.; de dólares a soles llega monto × T.C.')
     numero_operacion = forms.CharField(label='N° operación', required=False)

@@ -3,23 +3,27 @@
 {{ monedas|json_script:"monedas-data" }}
 <script nonce="{{ csp_nonce }}">
 (function () {
-  // v1.117.36: el T.C. solo entre cuentas de distinta moneda, con lo que llega a la cuenta destino
+  // v1.117.37: el campo del T.C. siempre a la vista; se usa (y es obligatorio) entre cuentas de distinta moneda,
+  // con lo que llega a la cuenta destino
   const monedas = JSON.parse(document.getElementById('monedas-data').textContent);
   const origen = document.getElementById('id_origen'), destino = document.getElementById('id_destino');
   const monto = document.getElementById('id_monto'), tc = document.getElementById('id_tipo_cambio');
   if (!origen || !destino || !monto || !tc) return;
-  const caja = tc.closest('[class^="col"]') || tc.parentElement;
   const aviso = document.createElement('div');
-  aviso.className = 'form-text fw-semibold text-primary';
+  aviso.className = 'form-text fw-semibold';
   tc.insertAdjacentElement('afterend', aviso);
   const simbolo = m => (m === 'USD' ? 'US$' : 'S/');
   function ver() {
     const mo = monedas[origen.value], md = monedas[destino.value];
-    const distinta = mo && md && mo !== md;
-    caja.style.display = distinta ? '' : 'none';
+    const distinta = mo && md && mo !== md, misma = mo && md && mo === md;
     tc.required = !!distinta;
-    aviso.textContent = '';
+    tc.disabled = !!misma;
+    tc.placeholder = misma ? 'No aplica: las dos cuentas son en ' + simbolo(mo) : 'Ej. 3.7500';
+    aviso.className = 'form-text fw-semibold ' + (misma ? 'text-muted' : 'text-primary');
+    aviso.textContent = misma ? 'Misma moneda: llega el mismo monto, sin tipo de cambio.' : '';
     const m = parseFloat(monto.value), t = parseFloat(tc.value);
+    if (distinta && !(t > 0)) aviso.textContent = 'Obligatorio: la cuenta origen es en ' + simbolo(mo) +
+      ' y la destino en ' + simbolo(md) + '.';
     if (distinta && m > 0 && t > 0) {
       const llega = md === 'USD' ? m / t : m * t;
       aviso.textContent = 'Salen ' + simbolo(mo) + ' ' + m.toFixed(2) + ' y llegan ' + simbolo(md) + ' ' +

@@ -3,6 +3,9 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.37 — 01/12/2026 · Tesorería: el tipo de cambio de la transferencia siempre a la vista
+- **Transferencia entre cuentas:** el campo «Tipo de cambio pactado (solo entre soles y dólares)» ya no se oculta: está siempre debajo del monto. Entre cuentas de distinta moneda es obligatorio y muestra lo que llega; entre cuentas de la misma moneda queda desactivado con el aviso «Misma moneda: llega el mismo monto».
+
 ## v1.117.36 — 30/11/2026 · Tesorería: transferencia entre cuentas en soles y en dólares
 - **Transferencia entre cuentas:** el monto es el que sale de la cuenta origen, en su moneda. Entre una cuenta en soles y otra en dólares se indica el **tipo de cambio pactado** con el banco (obligatorio solo en ese caso): de soles a dólares llega monto ÷ T.C. y de dólares a soles llega monto × T.C. La pantalla muestra lo que sale y lo que llega, y el T.C. queda en la glosa. Entre cuentas de la misma moneda no cambia nada.
 - **Asiento:** cada banco se registra al T.C. del día (el de dólares con su importe en dólares) y la diferencia con el T.C. pactado va a diferencia de cambio (pérdida 676 o ganancia 776).

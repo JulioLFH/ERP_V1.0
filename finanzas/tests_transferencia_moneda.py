@@ -77,6 +77,12 @@ class TransferenciaEntreMonedasTest(TestCase):
         self.assertEqual(dif.haber, D('30.00'))  # vendió a 3.78 contra 3.75 del día: ganancia
         self.assertEqual(sum(l.debe for l in lineas), sum(l.haber for l in lineas))
 
+    def test_la_pantalla_muestra_el_tipo_de_cambio(self):
+        r = self.client.get(reverse('finanzas:transferencia'))
+        self.assertContains(r, 'id="id_tipo_cambio"')
+        self.assertContains(r, 'Tipo de cambio pactado')
+        self.assertNotContains(r, "style.display = distinta")  # v1.117.37: ya no se oculta
+
     def test_entre_monedas_exige_el_tipo_de_cambio(self):
         r = self.transferir(self.soles, self.dolares, '3800')
         self.assertEqual(r.status_code, 200)
