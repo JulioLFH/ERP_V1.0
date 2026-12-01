@@ -509,6 +509,9 @@
     $('pide-dni').classList.toggle('oculto', !pide.dni);
     $('pide-numero').classList.toggle('oculto', !pide.numero);  // v1.117.25: guía de envío de la agencia
     $('numero').value = '';
+    $('pide-bultos').classList.toggle('oculto', !pide.bultos);  // v1.117.35: el operador digita los bultos
+    $('bultos').value = pide.bultos && pide.bultos_guia ? String(pide.bultos_guia) : '';
+    $('pide-bultos').classList.remove('error');
     $('confirmar').classList.toggle('oculto', !ok);
     $('otra-vez').classList.remove('oculto');
     $('tomar-foto').textContent = pide.foto || 'Tomar foto';
@@ -516,6 +519,7 @@
     pintarLlegada(ok && estado.paso === 'LLEGADA');
     ir('p-resultado');
     if (pide.foto) setTimeout(function () { try { $('foto').click(); } catch (e) {} }, 400);  // se abre sola
+    else if (pide.bultos && !$('bultos').value) setTimeout(function () { try { $('bultos').focus(); } catch (e) {} }, 300);
   }
 
   // v1.117.23: al recibir el despacho en destino, ¿sale a reparto o queda en custodia en la casa del operador?
@@ -572,7 +576,8 @@
   function sinSenal(qr, item) {
     var conocido = item || coincideLocal(qr, { id: null });
     var pasoFoto = D.pide_foto[estado.paso] || '';
-    estado.info = { foto: pasoFoto, dni: estado.paso === 'ENTREGA', numero: estado.paso === 'EMBARQUE' };
+    estado.info = { foto: pasoFoto, dni: estado.paso === 'ENTREGA', numero: estado.paso === 'EMBARQUE',
+                    bultos: estado.paso === 'RECOJO' };
     if (conocido) { bien(); mostrar('ok', '✓', conocido.titulo, conocido.detalle + ' · sin señal: se enviará después'); }
     else { tono([660], 0.15); mostrar('amb', '?', 'Sin señal', 'Se guardará en el teléfono y se revisará al volver la conexión.'); }
     prepararResultado(true);
@@ -638,6 +643,11 @@
     if (info.foto && !estado.foto) { mal(); $('foto').click(); return; }
     var dni = $('dni').value.replace(/\D/g, '');
     if (info.dni && dni.length !== 8) { mal(); $('dni').focus(); return; }
+    var bultos = $('bultos').value.trim();
+    if (info.bultos && !(/^\d+$/.test(bultos) && +bultos >= 1)) {  // v1.117.35: obligatorio en el recojo
+      mal(); $('pide-bultos').classList.add('error'); $('bultos').focus(); return;
+    }
+    $('pide-bultos').classList.remove('error');
     var registro = {
       id_local: String(Date.now()) + Math.random().toString(16).slice(2, 8), paso: estado.paso, qr: estado.qr,
       id: estado.id || '', dni: dni, firma: info.dni && firmado ? firma.toDataURL('image/png') : '',
@@ -645,6 +655,7 @@
       cuando: new Date().toISOString(), foto: estado.foto || null, titulo: $('resultado').querySelector('.titulo').textContent,
       destino: estado.paso === 'LLEGADA' ? estado.destino : '',
       numero: info.numero ? $('numero').value.trim() : '',
+      bultos: info.bultos ? bultos : '',
       solicitud: estado.paso === 'RECOJO' && estado.sol ? String(estado.sol.solicitud) : '',
       grupo_destino: estado.paso === 'RECOJO' && estado.sol && estado.dest ? estado.dest.clave : ''
     };
@@ -670,7 +681,7 @@
   });
   function despues(ok) {
     $('pide-foto').classList.add('oculto'); $('pide-dni').classList.add('oculto'); $('confirmar').classList.add('oculto');
-    $('pide-numero').classList.add('oculto');
+    $('pide-numero').classList.add('oculto'); $('pide-bultos').classList.add('oculto');
     $('al-llegar').classList.add('oculto');
     $('otra-vez').textContent = estado.fin ? 'Volver a mis solicitudes' : ok ? 'Escanear la siguiente' : 'Volver a escanear';
     if (estado.paso === 'RECOJO' && !estado.fin) pintarTerminar(estado.sol);
@@ -679,7 +690,7 @@
 
   function formulario(r) {
     var f = new FormData();
-    ['id_local', 'paso', 'qr', 'id', 'dni', 'firma', 'latitud', 'longitud', 'cuando', 'destino', 'numero', 'solicitud', 'grupo_destino', 'manual'].forEach(function (k) { f.append(k, r[k] || ''); });
+    ['id_local', 'paso', 'qr', 'id', 'dni', 'firma', 'latitud', 'longitud', 'cuando', 'destino', 'numero', 'solicitud', 'grupo_destino', 'manual', 'bultos'].forEach(function (k) { f.append(k, r[k] || ''); });
     if (r.foto) f.append('foto', r.foto, 'foto.jpg');
     return f;
   }

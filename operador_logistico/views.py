@@ -98,11 +98,18 @@ def solicitud(request, pk):
     if request.method == 'POST':
         accion = request.POST.get('accion')
         try:
-            if accion == 'asignar':
+            if accion == 'asignar':  # v1.117.35: con la fecha del recojo
+                from datetime import date
+
                 from django.contrib.auth.models import User
-                sol.operador = User.objects.filter(pk=request.POST.get('operador') or 0, is_active=True).first()
-                sol.save(update_fields=['operador'])
-                messages.success(request, 'Operador asignado.' if sol.operador else 'Operador quitado.')
+                operador = User.objects.filter(pk=request.POST.get('operador') or 0, is_active=True).first()
+                try:
+                    fecha = date.fromisoformat(request.POST.get('fecha_recojo', ''))
+                except ValueError:
+                    raise srv.ErrorOperador('Indique la fecha del recojo.')
+                sol = srv.asignar_solicitud(sol, operador, fecha, request.user)
+                messages.success(request, (f'Asignada a {operador.get_full_name() or operador.username}' if operador
+                                           else 'Sin operador fijo') + f' · recojo el {fecha:%d/%m/%Y}.')
             elif accion in ('xml', 'adjunto'):  # v1.117.31: el XML o el PDF de la guía
                 archivo = request.FILES.get('xml') or request.FILES.get('archivo')
                 if archivo is None:
@@ -180,6 +187,8 @@ def solicitud(request, pk):
         g.quitable = srv.puede_quitarse(g)
     return render(request, 'operador_logistico/solicitud.html', {
         'sol': sol, 'guias': guias,
+        'fecha_sugerida': sol.fecha_recojo or timezone.localdate(sol.creado),  # v1.117.35: o el día del correo
+        'agencia': srv.guias_agencia_de_solicitud(sol),
         'por_emitir': por_emitir, 'vehiculos': Vehiculo.objects.filter(activo=True) if por_emitir else [],
         'conductores': Conductor.objects.filter(activo=True) if por_emitir else [], 'placa': placa.upper(),
         'transportistas': sorted({g.guia_transportista for g in sol.guias.select_related('guia_transportista')
@@ -387,6 +396,16 @@ def consolidado(request, pk):
                 srv.registrar_transportista(c, request.user, d['transportista'], d['tipo'], d['numero'], d['fecha'],
                                             d['peso'], d['bultos'], d['qr'], d['archivo'])
                 messages.success(request, 'Documento del transportista ligado a la guía consolidada.')
+            elif accion == 'guia_agencia':  # v1.117.35: solo para seguimiento
+                if not puede(request.user, 'operador_logistico.planificar'):
+                    raise PermissionDenied
+                archivos = request.FILES.getlist('archivo')
+                if not archivos:
+                    raise srv.ErrorOperador('Adjunte el PDF o la foto de la guía de la agencia.')
+                for archivo in archivos:
+                    _, sols = srv.adjuntar_guia_agencia(c, archivo, request.user, request.POST.get('numero', ''))
+                messages.success(request, f'{len(archivos)} guía(s) de la agencia adjunta(s)' + (
+                    f' · amarra {", ".join(s.numero for s in sols)}' if sols else '') + '.')
             elif accion == 'hoja':
                 hoja = srv.crear_hoja_reparto(c, request.user)
                 messages.success(request, f'Hoja de reparto {hoja.numero} creada con las guías del último tramo.')
@@ -399,6 +418,7 @@ def consolidado(request, pk):
     total, costos = srv.costos(c)
     from logistica.models import GuiaRemision
     return render(request, 'operador_logistico/consolidado.html', {
+        'solicitudes': srv.solicitudes_de_despacho(c), 'docs_agencia': srv.guias_agencia(c),  # v1.117.35
         'c': c, 'guias': c.guias.select_related('estado', 'cliente', 'ultimo_tramo'), 'emitir': emitir,
         'transporte': transporte, 'total_costo': total, 'costos': dict((g.pk, v) for g, v in costos),
         'ultimos': GuiaRemision.objects.filter(guias_cliente__consolidado=c).distinct().prefetch_related('relacionados'),

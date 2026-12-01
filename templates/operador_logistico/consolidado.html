@@ -37,6 +37,16 @@
     {% if c.recibido_en %}<div class="alert alert-success py-2 mt-2 mb-0">Recibido en destino el {{ c.recibido_en|date:'d/m/Y H:i' }}{% if c.recibido_por %} por {{ c.recibido_por.get_full_name|default:c.recibido_por.username }}{% endif %}.</div>{% endif %}
   </div></div></div>
 </div>
+<div class="card mt-3" id="agencia"><div class="card-header"><i class="bi bi-paperclip"></i> Guías de la agencia <span class="text-muted small">(solo para seguimiento)</span></div><div class="card-body small">
+  <p class="mb-2"><b>Amarra {{ solicitudes|length }} solicitud(es):</b> {% for s in solicitudes %}<a href="{% url 'operador_logistico:solicitud' s.pk %}">{{ s.numero }}</a> <span class="text-muted">{{ s.cliente.nombre|truncatechars:30 }}</span>{% if not forloop.last %} · {% endif %}{% empty %}<span class="text-muted">ninguna todavía</span>{% endfor %}</p>
+  {% if docs_agencia %}<ul class="list-group list-group-flush mb-2">{% for s in docs_agencia %}<li class="list-group-item px-0 d-flex justify-content-between gap-2"><span><a href="{% url 'sustento_ver' s.pk %}" target="_blank"><i class="bi bi-file-earmark"></i> {{ s.archivo.nombre }}</a> · {{ s.descripcion }}</span><span class="text-muted text-nowrap">{% if s.usuario %}{{ s.usuario.get_full_name|default:s.usuario.username }} · {% endif %}{{ s.creado|date:'d/m/Y H:i' }}</span></li>{% endfor %}</ul>{% else %}<p class="text-muted mb-2">Aún sin guías de la agencia.</p>{% endif %}
+  {% if planificar and c.estado != 'ANULADO' %}<form method="post" enctype="multipart/form-data" class="row g-2 align-items-end">{% csrf_token %}<input type="hidden" name="accion" value="guia_agencia">
+    <div class="col-md-5"><label class="form-label mb-0" for="ag-archivo">PDF o foto de la guía</label><input id="ag-archivo" type="file" name="archivo" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg,.webp" multiple required></div>
+    <div class="col-md-4"><label class="form-label mb-0" for="ag-numero">N° de la guía (opcional)</label><input id="ag-numero" name="numero" maxlength="30" class="form-control form-control-sm" placeholder="Ej. T001-00012345"></div>
+    <div class="col-md-3"><button class="btn btn-sm btn-outline-primary w-100"><i class="bi bi-upload"></i> Adjuntar</button></div>
+    <div class="col-12 form-text mt-0">Se adjunta en cualquier momento: no se lee, no pide confirmar el grupo y no cambia el estado de las guías. Queda en la bitácora de cada solicitud que amarra. Máx. 5 MB por archivo.</div>
+  </form>{% endif %}
+</div></div>
 <div class="card mt-3"><div class="card-header d-flex justify-content-between"><span><i class="bi bi-qr-code"></i> Guías del grupo ({{ guias|length }})</span><span class="small">Costo del transporte: S/ {{ total_costo|floatformat:2 }}</span></div>
 <div class="table-responsive"><table class="table table-sm mb-0 small">
   <thead><tr><th>Guía</th><th>Remitente</th><th>Destinatario</th><th>Llegada</th><th class="num">Bultos</th><th class="num">Peso</th><th class="num">Costo S/</th><th>Último tramo</th><th>Estado</th></tr></thead>

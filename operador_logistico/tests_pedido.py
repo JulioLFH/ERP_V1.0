@@ -582,3 +582,79 @@ class GuiaManualTest(Base):
                                    'llegada_direccion': 'Jr. Lima 1', 'llegada_ubigeo': '130101', 'bultos': '1',
                                    'peso': '1'}, follow=True)
         self.assertContains(r, 'Guía T003-22 registrada a mano · TRUJILLO (LA LIBERTAD)')
+
+
+class SeguimientoTest(TransportistaRecojoTest):
+    """v1.117.35: el operador digita los bultos al escanear (van a la guía transportista), la fecha del recojo al
+    asignar el operador (sugerida: la pedida o el día del correo) y las guías de la agencia se adjuntan al despacho
+    solo para seguimiento, con las solicitudes que amarra."""
+    test_una_guia_transportista_por_punto_de_llegada = None  # las de la clase base ya corren allí
+    test_el_producto_del_pedido_va_en_la_guia_transportista = None
+    test_solo_las_recogidas_y_desde_la_pantalla = None
+
+    def test_bultos_digitados_van_a_la_guia_transportista(self):
+        with self.assertRaisesMessage(srv.ErrorOperador, 'cuántos bultos'):
+            srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino='AREQUIPA|AREQUIPA', bultos='0')
+        g = srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino='AREQUIPA|AREQUIPA', bultos='17')
+        g.refresh_from_db()
+        self.assertEqual((g.bultos, g.estado.codigo), (17, 'CONFIRMADO'))
+        self.assertTrue(g.bitacora.filter(detalle='Recojo en el almacén del cliente · 17 bulto(s)').exists())
+        [gr] = srv.emitir_transportista_recojo(self.sol, self.admin, self.vehiculo, self.conductor)
+        self.assertEqual((gr.numero_bultos, [i.cantidad for i in gr.items.all()]), (17, [17]))
+
+    def test_el_celular_pide_y_envia_los_bultos(self):
+        self.client.force_login(self.admin)
+        datos = {'paso': 'RECOJO', 'qr': URL_A, 'solicitud': self.sol.pk, 'grupo_destino': 'AREQUIPA|AREQUIPA'}
+        j = self.client.post(reverse('operador_logistico:movil_verificar'), datos).json()
+        self.assertTrue(j['ok'] and j['bultos'], j)
+        j = self.client.post(reverse('operador_logistico:movil_registrar'), {**datos, 'bultos': '5'}).json()
+        self.assertTrue(j['ok'], j)
+        self.assertIn('Recogida: guía EG01-1 · 5 bulto(s)', j['mensaje'])
+        self.assertEqual(GuiaCliente.objects.get(numero='1').bultos, 5)
+        r = self.client.get(reverse('operador_logistico:movil'))
+        self.assertContains(r, '¿Cuántos bultos o paquetes tiene esta guía?')
+
+    def test_asignar_con_fecha_de_recojo(self):
+        from datetime import date
+        from django.utils import timezone
+        SolicitudRecojo.objects.filter(pk=self.sol.pk).update(fecha_recojo=None)
+        self.client.force_login(self.admin)
+        url = reverse('operador_logistico:solicitud', args=[self.sol.pk])
+        dia_correo = timezone.localdate(self.sol.creado)
+        self.assertContains(self.client.get(url), f'value="{dia_correo.isoformat()}"')  # sugerida: el día del correo
+        r = self.client.post(url, {'accion': 'asignar', 'operador': self.admin.pk, 'fecha_recojo': '2026-12-05'},
+                             follow=True)
+        self.assertContains(r, 'recojo el 05/12/2026')
+        self.sol.refresh_from_db()
+        self.assertEqual((self.sol.operador, self.sol.fecha_recojo), (self.admin, date(2026, 12, 5)))
+        self.assertTrue(self.sol.bitacora.filter(detalle__endswith='· recojo el 05/12/2026').exists())
+        self.assertContains(self.client.get(url), 'value="2026-12-05"')
+        r = self.client.post(url, {'accion': 'asignar', 'operador': '', 'fecha_recojo': ''}, follow=True)
+        self.assertContains(r, 'Indique la fecha del recojo')
+
+    def test_guia_de_la_agencia_en_el_despacho(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        g = srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino='AREQUIPA|AREQUIPA', bultos='2')
+        g.refresh_from_db()
+        c = g.consolidado
+        self.assertEqual(c.estado, 'ARMANDO')  # sin confirmar el grupo
+        self.client.force_login(self.admin)
+        url = reverse('operador_logistico:consolidado', args=[c.pk])
+        self.assertContains(self.client.get(url), f'Amarra 1 solicitud(es):</b> <a href="'
+                                                   f'{reverse("operador_logistico:solicitud", args=[self.sol.pk])}">'
+                                                   f'{self.sol.numero}</a>')
+        archivos = [SimpleUploadedFile('agencia.pdf', b'%PDF-1.4 prueba', content_type='application/pdf'),
+                    SimpleUploadedFile('agencia.jpg', b'\xff\xd8\xff prueba', content_type='image/jpeg')]
+        r = self.client.post(url, {'accion': 'guia_agencia', 'numero': 't001-123', 'archivo': archivos}, follow=True)
+        self.assertContains(r, f'2 guía(s) de la agencia adjunta(s) · amarra {self.sol.numero}.')
+        docs = srv.guias_agencia(c)
+        self.assertEqual([d.descripcion for d in docs], [f'Guía de la agencia T001-123 · {self.sol.numero}'] * 2)
+        c.refresh_from_db()
+        g.refresh_from_db()
+        self.assertEqual((c.estado, g.estado.codigo), ('ARMANDO', 'CONFIRMADO'))  # no cambia nada
+        self.assertEqual(self.sol.bitacora.filter(detalle__startswith='Guía de la agencia T001-123 adjunta').count(), 2)
+        r = self.client.get(reverse('operador_logistico:solicitud', args=[self.sol.pk]))
+        self.assertContains(r, 'Guías de la agencia (seguimiento)')
+        self.assertContains(r, f'despacho <a href="{url}">{c.numero}</a>')
+        r = self.client.post(url, {'accion': 'guia_agencia', 'numero': ''}, follow=True)
+        self.assertContains(r, 'Adjunte el PDF o la foto de la guía de la agencia')

@@ -832,15 +832,95 @@ def registrar_guia_manual(usuario, solicitud, serie='', numero='', bultos=None, 
     return guia, creada
 
 
+def _bultos(valor):
+    """v1.117.35: los bultos (paquetes) que el operador digita al escanear: un entero mayor que 0, o None si no vino."""
+    if valor in (None, ''):
+        return None
+    texto = str(valor).strip()
+    if not texto.isdigit() or int(texto) < 1 or int(texto) > 99999:
+        raise ErrorOperador('Indique cuántos bultos o paquetes tiene la guía (un número mayor que 0).')
+    return int(texto)
+
+
+@transaction.atomic
+def asignar_solicitud(solicitud, operador=None, fecha=None, usuario=None):
+    """v1.117.35: logística asigna el operador de recojo y la fecha del recojo (sugerida: la pedida o el día en que
+    llegó el correo). Queda en la bitácora."""
+    sol = SolicitudRecojo.objects.select_for_update().select_related('ruta').get(pk=solicitud.pk)
+    if sol.estado != 'ASIGNADO':
+        raise ErrorOperador(f'La solicitud {sol.numero} ya no está por recoger ({sol.get_estado_display()}).')
+    fecha = fecha or sol.fecha_recojo or timezone.localdate(sol.creado)
+    if sol.ruta_id and sol.ruta.fecha != fecha:
+        raise ErrorOperador(f'{sol.numero} ya está en la ruta {sol.ruta.numero} del {sol.ruta.fecha:%d/%m/%Y}: '
+                            f'quítela de esa ruta para cambiar la fecha del recojo.')
+    sol.operador, sol.fecha_recojo = operador, fecha
+    sol.save(update_fields=['operador', 'fecha_recojo'])
+    quien = (operador.get_full_name() or operador.username) if operador else 'cualquier operador'
+    BitacoraEstado.objects.create(solicitud=sol, de=sol.get_estado_display(), a=sol.get_estado_display(),
+                                  usuario=_usuario(usuario), origen='PANTALLA',
+                                  detalle=f'Asignada a {quien} · recojo el {fecha:%d/%m/%Y}'[:250])
+    return sol
+
+
+# ---------------------------------------------------------------- v1.117.35: guías de la agencia (seguimiento)
+GUIA_AGENCIA = 'Guía de la agencia'
+DOCS_AGENCIA = (GUIA_AGENCIA, 'Guía de envío de la agencia', 'Documento del transportista')
+
+
+def solicitudes_de_despacho(grupo):
+    """Las solicitudes de recojo que amarra el despacho (las de sus guías)."""
+    return list(SolicitudRecojo.objects.filter(guias__consolidado=grupo).distinct().select_related('cliente')
+                .order_by('numero'))
+
+
+def guias_agencia(grupo):
+    """Los documentos de la agencia adjuntos al despacho (guía de la agencia, guía de envío, documento del
+    transportista): solo para seguimiento."""
+    from core.sustentos import de
+    return [s for s in de(grupo).order_by('creado', 'pk') if s.descripcion.startswith(DOCS_AGENCIA)]
+
+
+def guias_agencia_de_solicitud(sol):
+    """[(despacho, documento)] de la agencia de los despachos que llevan guías de la solicitud."""
+    return [(c, s) for c in Consolidado.objects.filter(guias__solicitud=sol).distinct().order_by('pk')
+            for s in guias_agencia(c)]
+
+
+@transaction.atomic
+def adjuntar_guia_agencia(grupo, archivo, usuario=None, numero=''):
+    """v1.117.35: la guía de la agencia (PDF o foto) se adjunta al despacho solo para darle seguimiento: no pide
+    confirmar el grupo, no se lee y no cambia el estado de las guías. Queda en la bitácora de las solicitudes que el
+    despacho amarra."""
+    from core.sustentos import ErrorSustento, adjuntar
+    if grupo.estado == 'ANULADO':
+        raise ErrorOperador(f'El despacho {grupo.numero} está anulado.')
+    if archivo is None:
+        raise ErrorOperador('Adjunte el PDF o la foto de la guía de la agencia.')
+    numero = ' '.join((numero or '').split()).upper()[:30]
+    sols = solicitudes_de_despacho(grupo)
+    nombre = f'{GUIA_AGENCIA} {numero}'.strip()
+    try:
+        doc = adjuntar(grupo, archivo, _usuario(usuario),
+                       (nombre + (f' · {", ".join(s.numero for s in sols)}' if sols else ''))[:200])
+    except ErrorSustento as exc:
+        raise ErrorOperador(str(exc))
+    for sol in sols:
+        BitacoraEstado.objects.create(solicitud=sol, de=sol.get_estado_display(), a=sol.get_estado_display(),
+                                      usuario=_usuario(usuario), origen='PANTALLA',
+                                      detalle=f'{nombre} adjunta en el despacho {grupo.numero} ({grupo.destino})'[:250])
+    return doc, sols
+
+
 @transaction.atomic
 def registrar_recojo(usuario, qr='', guia_id=None, latitud=None, longitud=None, ahora=None, solicitud=None,
-                     destino=None):
+                     destino=None, bultos=None):
     """El operador escanea el QR de la guía en el almacén del cliente: esa guía queda Confirmada con hora y GPS.
     v1.117.20: guía por guía; la solicitud pasa a Atendido cuando se escanea la última de sus guías (o cuando el
     operador termina el recojo aunque falte alguna: terminar_recojo).
     v1.117.27: con la solicitud elegida en el celular, la guía entra a esa solicitud (una solicitud tiene varias
     guías) y la solicitud no se cierra sola: se cierra cuando el operador toca «Finalizar»."""
     ahora = ahora or timezone.now()
+    bultos = _bultos(bultos)  # v1.117.35: los que el operador digita al escanear (van a la guía transportista)
     elegida = _solicitud_elegida(solicitud)
     # v1.117.32: las guías entran a la solicitud al escanearlas; SUNAT se consulta sin hacer esperar al operador
     with lector_qr.espera_sunat(lector_qr.TIEMPO_ESCANEO if elegida is not None else None):
@@ -872,7 +952,13 @@ def registrar_recojo(usuario, qr='', guia_id=None, latitud=None, longitud=None, 
     _validar_destino(guia, elegida, destino)
     _poner_entrega(guia, elegida, destino)
     solicitud = guia.solicitud if guia.solicitud_id else (elegida or _solicitud_para(guia, usuario))
-    _marcar_recogida(guia, solicitud, usuario, origen, 'Recojo en el almacén del cliente', latitud, longitud, ahora)
+    if bultos:
+        guia.bultos = bultos
+        guia.save(update_fields=['bultos'])
+    _marcar_recogida(guia, solicitud, usuario, origen, 'Recojo en el almacén del cliente'
+                     + (f' · {bultos} bulto(s)' if bultos else ''), latitud, longitud, ahora)
+    if bultos:
+        _a_cotizacion(guia)  # su línea de la cotización en borrador lleva los bultos
     if elegida is None and solicitud is not None and solicitud.estado == 'ASIGNADO' and not faltan_recoger(solicitud):
         _cerrar_solicitud(solicitud, usuario, origen, f'Recojo completo: última guía {guia.numero_completo}',
                           latitud, longitud, ahora)
@@ -1634,7 +1720,8 @@ def verificar(usuario, paso, qr='', ident=None, solicitud=None, destino=None):
         numero = f'{lectura.serie}-{lectura.numero}' if lectura.identifica_guia else 'del código escaneado'
         return {'titulo': (cliente or sol.cliente).nombre,
                 'detalle': f'Guía {numero}{_resumen_sunat(getattr(lectura, "datos", None))} · solicitud {sol.numero}',
-                'foto': '', 'dni': False}
+                'foto': '', 'dni': False, 'bultos': True,  # v1.117.35: el operador digita los bultos
+                'bultos_guia': (getattr(lectura, 'datos', None) or {}).get('bultos') or 0}
     codigo = guia.estado.codigo
     if paso == 'RECOJO' and _posicion(codigo) >= _posicion('CONFIRMADO'):
         raise _ya_recogida(guia)
@@ -1659,20 +1746,22 @@ def verificar(usuario, paso, qr='', ident=None, solicitud=None, destino=None):
                 f'{guia.llegada_direccion[:60]}', 'foto': PIDE_FOTO['ENTREGA'], 'dni': True}
     return {'titulo': guia.emisor_nombre or guia.cliente.nombre,
             'detalle': f'Guía {guia.numero_completo} · {guia.bultos} bulto(s)'
-                       f'{f" · {guia.destino}" if guia.destino else ""}', 'foto': '', 'dni': False}
+                       f'{f" · {guia.destino}" if guia.destino else ""}', 'foto': '', 'dni': False,
+            'bultos': paso == 'RECOJO', 'bultos_guia': guia.bultos or 0}
 
 
 def registrar(usuario, paso, qr='', ident=None, foto=None, dni='', firma='', latitud=None, longitud=None, ahora=None,
-              destino='', numero='', solicitud=None, destino_recojo=None):
+              destino='', numero='', solicitud=None, destino_recojo=None, bultos=None):
     """Confirma el paso del celular. Devuelve el texto que se le muestra al operador. v1.117.31: destino_recojo, el
-    destino que el operador eligió en el recojo («DEPARTAMENTO|PROVINCIA»)."""
+    destino que el operador eligió en el recojo («DEPARTAMENTO|PROVINCIA»). v1.117.35: bultos, los que digitó."""
     if paso == 'RECOJO':
-        g = registrar_recojo(usuario, qr, ident, latitud, longitud, ahora, solicitud, destino_recojo)
+        g = registrar_recojo(usuario, qr, ident, latitud, longitud, ahora, solicitud, destino_recojo, bultos)
         if not g.solicitud_id:
             progreso = ''
         else:
             progreso = texto_avance(g.solicitud) if solicitud is not None else progreso_recojo(g.solicitud)
-        return f'Recogida: guía {g.numero_completo}' + (f' · {progreso}' if progreso else '')
+        return (f'Recogida: guía {g.numero_completo}' + (f' · {g.bultos} bulto(s)' if bultos not in (None, '') else '')
+                + (f' · {progreso}' if progreso else ''))
     if paso == 'EMBARQUE':
         c = registrar_embarque(usuario, qr, ident, foto, numero, latitud, longitud, ahora)
         return f'Entregado en la agencia: {c.guias.count()} guía(s) del despacho {c.numero} a {c.destino} · En trayecto'

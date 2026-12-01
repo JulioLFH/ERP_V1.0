@@ -58,6 +58,8 @@ a.grande{text-decoration:none}
 .campo{width:100%;font-size:26px;padding:12px;border:3px solid var(--b);border-radius:12px;margin-bottom:12px;background:#fff;color:var(--t)}
 select.campo{font-size:22px}
 .campo.error{border-color:var(--mal);background:#ffe9e9}
+#pide-bultos small{display:block;margin:-10px 0 14px;color:var(--m);font-size:17px}
+#pide-bultos.error input{border-color:var(--mal);background:#ffe9e9}
 .dos{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 details.mas{margin:6px 0 18px;font-size:20px}
 details.mas summary{cursor:pointer;color:var(--c);text-decoration:underline;padding:10px 0}
@@ -197,6 +199,11 @@ label small{font-weight:500;font-size:17px;color:var(--m)}
     <div id="pide-numero" class="oculto">
       <label for="numero">N° de la guía de envío (si lo tiene)</label>
       <input id="numero" class="dni" maxlength="30" autocomplete="off" autocapitalize="characters" placeholder="Ej. 0012-345678">
+    </div>
+    <div id="pide-bultos" class="oculto">
+      <label for="bultos">¿Cuántos bultos o paquetes tiene esta guía?</label>
+      <input id="bultos" class="dni" type="number" inputmode="numeric" min="1" max="99999" step="1" autocomplete="off" placeholder="Ej. 17">
+      <small>Van en la guía de transportista.</small>
     </div>
     <div id="al-llegar" class="oculto"></div>
     <button class="grande verde" id="confirmar" type="button">Confirmar</button>
