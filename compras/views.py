@@ -80,7 +80,22 @@ class ComprasViews(ComprobanteViews):
 
     def validar_stock(self, form, formset):
         return (super().validar_stock(form, formset) + self.validar_servicios(form, formset) +
-                self.validar_cruce(form, formset) + self.validar_precio(form, formset))
+                self.validar_cruce(form, formset) + self.validar_precio(form, formset) +
+                self.validar_cuentas_linea(form, formset))
+
+    def validar_cuentas_linea(self, form, formset):
+        """v1.117.42: una línea a una cuenta de gasto que exige centro de costo (62 a 65, 68) necesita el centro en la
+        compra (o su reparto en varios centros)."""
+        from contabilidad.pcge import exige_centro
+        if form.cleaned_data.get('centro_costo') or (form.instance.pk and form.instance.distribucion.exists()):
+            return []
+        cuentas = {c['cuenta_contable'] for c in (getattr(f, 'cleaned_data', None) or {} for f in formset.forms)
+                   if c and not c.get('DELETE') and c.get('cuenta_contable')}
+        exigen = sorted(c.codigo for c in cuentas if exige_centro(c))
+        if exigen:
+            return [f'Indique el centro de costo de la compra: las líneas van a la cuenta {", ".join(exigen)}, que '
+                    f'exige centro de costo.']
+        return []
 
     def validar_precio(self, form, formset):
         """COM-27: precio de la factura fuera de la tolerancia de la orden (del proveedor o de la empresa): se

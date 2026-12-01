@@ -242,6 +242,11 @@ class Compra(ComprobanteBase):
 
 class CompraItem(ItemBase):
     documento = models.ForeignKey(Compra, on_delete=models.CASCADE, related_name='items')
+    # v1.117.42: una factura con varios conceptos (ej. servicio 6361 y suministro 6561): cada línea a su cuenta
+    cuenta_contable = models.ForeignKey('contabilidad.CuentaContable', on_delete=models.PROTECT, null=True,
+                                        blank=True, related_name='+', limit_choices_to={'imputable': True},
+                                        verbose_name='Cuenta contable',
+                                        help_text='Vacío = la cuenta de la compra (o la del producto)')
 
 
 class AjustePrecioCompra(models.Model):

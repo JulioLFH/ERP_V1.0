@@ -300,9 +300,11 @@ def asiento_compra(c, cta):
     # existencias (20-25) y el gasto con su centro de costo nace al consumirlos (requerimiento); en lo demás manda la
     # cuenta elegida en el comprobante y, si no hay, la cuenta de compra de cada producto
     pesos = defaultdict(lambda: D0)
-    for i in c.items.select_related('producto__cuenta_compra'):
+    for i in c.items.select_related('producto__cuenta_compra', 'cuenta_contable'):
         p = i.producto
-        if p and p.cuenta_compra_id and (p.es_inventariable or not c.cuenta_contable_id):
+        if i.cuenta_contable_id and not (p and p.es_inventariable):  # v1.117.42: la cuenta propia de la línea
+            pesos[i.cuenta_contable] += i.subtotal
+        elif p and p.cuenta_compra_id and (p.es_inventariable or not c.cuenta_contable_id):
             pesos[p.cuenta_compra] += i.subtotal
         else:
             pesos[cuenta_gasto] += i.subtotal

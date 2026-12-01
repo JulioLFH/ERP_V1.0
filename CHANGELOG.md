@@ -3,6 +3,12 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.42 — 01/12/2026 · Compras: una factura con varios conceptos, cada línea a su cuenta contable
+- **Registro de compras:** cada línea tiene su **cuenta contable** (columna nueva). Una factura con varios conceptos (ej. mantenimiento a 6361 y útiles a 6561) reparte el gasto en el asiento por la cuenta de cada línea; la línea sin cuenta va, como antes, a la cuenta de la compra o a la del producto. El IGV sin crédito fiscal y el reparto en centros de costo se aplican a cada cuenta en proporción.
+- Los productos de almacén siguen yendo a su cuenta de compra (ingresan a existencias): no admiten cuenta propia en la línea.
+- Si una línea va a una cuenta que exige centro de costo (62 a 65, 68), la compra pide el centro de costo.
+- El detalle de la compra muestra la cuenta debajo de cada línea.
+
 ## v1.117.41 — 01/12/2026 · Operador logístico: el transporte del recojo se elige una sola vez, en la ruta
 - **Ruta de recojo:** al asignar la ruta se eligen el operador, la **fecha de recojo** (editable; se muestra la pedida en el correo y un clic «usar esa fecha» la pone), el **vehículo** y el **conductor** registrados en Logística. Sin vehículo va la placa habitual del operador; sin conductor, el conductor que es ese operador. Si cambia la fecha (solo mientras se arma), sus solicitudes pasan a ese día y queda en su bitácora. La hoja de ruta muestra el conductor.
 - **Guía transportista del recojo:** el vehículo y el conductor ya vienen puestos desde la ruta (no se vuelven a escribir); se cambian solo si el recojo lo hizo otra unidad.

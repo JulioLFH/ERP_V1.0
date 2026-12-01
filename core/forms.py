@@ -852,8 +852,30 @@ class ItemForm(BootstrapMixin, forms.ModelForm):
         return valor
 
 
+class ItemCompraForm(ItemForm):
+    """v1.117.42: la línea de una compra puede ir a su propia cuenta contable (factura con varios conceptos)."""
+    class Meta(ItemForm.Meta):
+        fields = ItemForm.Meta.fields + ['cuenta_contable']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        campo = self.fields['cuenta_contable']
+        campo.required = False
+        campo.widget.attrs['class'] = 'form-select form-select-sm js-cuenta-linea'
+        remoto(campo, 'cuentas', perezoso=True)
+
+    def clean(self):
+        data = super().clean()
+        p = data.get('producto')
+        if data.get('cuenta_contable') and p is not None and p.es_inventariable:
+            self.add_error('cuenta_contable', 'Los productos de almacén van a su cuenta de compra (ingresan a '
+                                              'existencias): deje la cuenta vacía.')
+        return data
+
+
 def item_formset(parent_model, item_model, extra=1):
+    con_cuenta = any(f.name == 'cuenta_contable' for f in item_model._meta.get_fields())
     return inlineformset_factory(
-        parent_model, item_model, form=ItemForm, fk_name='documento',
+        parent_model, item_model, form=ItemCompraForm if con_cuenta else ItemForm, fk_name='documento',
         extra=extra, can_delete=True, min_num=1, validate_min=True,
     )

@@ -37,7 +37,7 @@
     {% for e in formset.non_form_errors %}<div class="alert alert-danger m-3 py-2">{{ e }}</div>{% endfor %}
     <div class="table-responsive">
       <table class="table items-table mb-0">
-        <thead><tr><th style="width:22%">Producto / servicio</th><th>Descripción</th><th style="width:9%" class="num">Cantidad</th><th style="width:12%" class="num">Valor unit. (sin IGV)</th><th style="width:7%" class="num">Desc. %</th><th style="width:11%" title="Afectación del IGV de la línea">IGV</th><th style="width:10%" class="num">Subtotal</th><th class="text-center" style="width:4%"><i class="bi bi-trash"></i></th></tr></thead>
+        <thead><tr><th style="width:22%">Producto / servicio</th><th>Descripción</th><th style="width:9%" class="num">Cantidad</th><th style="width:12%" class="num">Valor unit. (sin IGV)</th><th style="width:7%" class="num">Desc. %</th><th style="width:11%" title="Afectación del IGV de la línea">IGV</th>{% if formset.empty_form.fields.cuenta_contable %}<th style="width:16%" title="Factura con varios conceptos: la cuenta de cada línea. Vacío = la cuenta de la compra">Cuenta contable</th>{% endif %}<th style="width:10%" class="num">Subtotal</th><th class="text-center" style="width:4%"><i class="bi bi-trash"></i></th></tr></thead>
         <tbody id="items-body" data-prefix="{{ formset.prefix }}" data-precio-campo="{{ precio_campo }}" data-igv="{{ igv_tasa|editable }}"{% if precio_url %} data-precio-url="{{ precio_url }}"{% endif %}>
           {% for f in formset %}
             <tr class="item-row">
@@ -47,6 +47,7 @@
               <td>{{ f.precio_unitario }}</td>
               <td>{{ f.descuento_pct }}{% for e in f.descuento_pct.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}</td>
               <td>{{ f.afectacion }}</td>
+              {% if f.fields.cuenta_contable %}<td>{{ f.cuenta_contable }}{% for e in f.cuenta_contable.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}</td>{% endif %}
               <td class="num js-subtotal">0.00</td>
               <td class="text-center">{% if f.DELETE %}{{ f.DELETE }}{% endif %}</td>
             </tr>
@@ -62,6 +63,7 @@
         <td>{{ formset.empty_form.precio_unitario }}</td>
         <td>{{ formset.empty_form.descuento_pct }}</td>
         <td>{{ formset.empty_form.afectacion }}</td>
+        {% if formset.empty_form.fields.cuenta_contable %}<td>{{ formset.empty_form.cuenta_contable }}</td>{% endif %}
         <td class="num js-subtotal">0.00</td>
         <td class="text-center">{{ formset.empty_form.DELETE }}</td>
       </tr>
