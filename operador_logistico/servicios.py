@@ -832,6 +832,166 @@ def registrar_guia_manual(usuario, solicitud, serie='', numero='', bultos=None, 
     return guia, creada
 
 
+
+# ---------------------------------------------------------------- v1.117.45: recojo sin guía del cliente
+SIN_GUIA = 'SG'  # tipo y serie de la carga recogida sin guía del cliente (SG-1, SG-2… por cliente)
+
+
+def pendientes_de_guia(guias):
+    """Las cargas sin guía del cliente que aún no tienen nuestra guía transportista del recojo."""
+    return [g.numero_completo for g in guias if g.tipo == SIN_GUIA and not g.guia_transportista_id]
+
+
+def contenido_de(guia):
+    """Lo que se recogió sin guía («cajas de mochilas»), en mayúsculas."""
+    return ((guia.items or [{}])[0].get('descripcion') or 'MERCADERÍA').strip().upper()
+
+
+def documento_de(guia):
+    """(tipo, número, RUC) del documento que ampara la guía del cliente en la guía del despacho: su guía remitente,
+    o la carga sin guía del cliente, nuestra guía transportista del recojo."""
+    if guia.tipo == SIN_GUIA and guia.guia_transportista_id:
+        from core.models import Empresa
+        gt = guia.guia_transportista
+        return '31', f'{gt.serie}-{gt.numero}', Empresa.actual().ruc
+    return '09', guia.numero_completo, guia.emisor_ruc
+
+
+@transaction.atomic
+def recoger_sin_guia(usuario, solicitud, bultos=None, peso=None, contenido='', destino=None, llegada_ubigeo='',
+                     llegada_direccion='', latitud=None, longitud=None, ahora=None, id_local='', celular=True):
+    """v1.117.45: el cliente entrega la carga sin su guía remitente. El operador la recoge igual con sus bultos, peso,
+    qué es y a dónde va: queda «SG-n» (recogida, pendiente de la guía del cliente) en la solicitud, su despacho y su
+    cotización. La guía la emitimos nosotros: la guía transportista del recojo (sin guía del cliente relacionada), que
+    luego ampara la carga en la guía del despacho. Si el cliente envía su guía después, se amarra (amarrar_guia)."""
+    from decimal import InvalidOperation
+    ahora = ahora or timezone.now()
+    if solicitud is None:
+        raise ErrorOperador('Elija la solicitud de recojo.')
+    sol = _solicitud_elegida(solicitud) if celular else \
+        SolicitudRecojo.objects.select_related('cliente').get(pk=solicitud.pk)
+    if sol.estado == 'ANULADA':
+        raise ErrorOperador(f'La solicitud {sol.numero} está anulada.')
+    marca = f'{SIN_GUIA}:{id_local}' if id_local else ''
+    if marca:  # el celular reintentó sin señal: ya quedó registrada
+        previa = GuiaCliente.objects.filter(tipo=SIN_GUIA, qr_texto=marca).first()
+        if previa is not None:
+            raise ErrorOperador(f'La carga {previa.numero_completo} ya quedó registrada.', repetida=True)
+    try:
+        bultos = int(str(bultos or 0).strip() or 0)
+        peso = Decimal(str(peso or '0').strip().replace(',', '.') or '0')
+    except (ValueError, InvalidOperation):
+        raise ErrorOperador('Revise los bultos y el peso: solo números.')
+    if bultos <= 0 or peso <= 0:
+        raise ErrorOperador('Indique los bultos y el peso (kg) de la carga.')
+    contenido = ' '.join((contenido or '').split())[:250]
+    if len(contenido) < 3:
+        raise ErrorOperador('Escriba qué se recoge (por ejemplo «cajas de mochilas»).')
+    ubigeo, direccion = _llegada_de(sol, destino, llegada_ubigeo, llegada_direccion)
+    if not direccion:
+        raise ErrorOperador('Falta a dónde va: elija la entrega del pedido o escriba la dirección con su ubigeo.')
+    if not (len(ubigeo) == 6 and ubigeo.isdigit()):
+        raise ErrorOperador('Falta el ubigeo de llegada (6 dígitos, por ejemplo 200101): esa dirección no está en el '
+                            'pedido.')
+    clave = clave_ubigeo(ubigeo)
+    if not clave:
+        raise ErrorOperador(f'El ubigeo {ubigeo} no está en el catálogo del INEI.')
+    if destino and clave != destino:
+        raise ErrorOperador(f'Esa dirección es de {nombre_destino(clave)}, no de {nombre_destino(destino)}: '
+                            f'recoja la carga en el destino que corresponde.')
+    ruc = sol.cliente.numero_doc
+    usados = GuiaCliente.objects.filter(emisor_ruc=ruc, tipo=SIN_GUIA).values_list('numero', flat=True)
+    numero = str(max([int(n) for n in usados if str(n).isdigit()] or [0]) + 1)
+    guia = GuiaCliente(cliente=sol.cliente, solicitud=sol, emisor_ruc=ruc, emisor_nombre=sol.cliente.nombre[:200],
+                       tipo=SIN_GUIA, serie=SIN_GUIA, numero=numero, origen_datos='MANUAL', datos_completos=True,
+                       qr_texto=marca, partida_ubigeo=sol.almacen_ubigeo, partida_direccion=sol.almacen[:250],
+                       llegada_ubigeo=ubigeo, llegada_direccion=direccion[:250], bultos=bultos, peso=peso,
+                       unidad_peso='KGM', items=[{'descripcion': contenido, 'cantidad': str(bultos),
+                                                  'unidad': 'BULTOS'}])
+    guia.poner_destino()
+    _proponer_operador(guia)
+    if next((e for e in sol.entregas or [] if e.get('direccion') == direccion), None) is not None:
+        guia.entrega_direccion = direccion[:250]
+    donde = 'en el celular' if celular else 'en la solicitud'
+    cambiar_estado(guia, EstadoLogistico.el_inicial().codigo, usuario, 'PANTALLA',
+                   f'Carga recogida sin guía del cliente {donde} (solicitud {sol.numero}): {contenido}', latitud,
+                   longitud, ahora)
+    asignar_grupo(guia)
+    _a_cotizacion(guia)
+    _poner_entrega(guia, sol, destino)
+    _marcar_recogida(guia, sol, usuario, 'PANTALLA', 'Recojo en el almacén del cliente sin su guía (pendiente)',
+                     latitud, longitud, ahora)
+    BitacoraEstado.objects.create(solicitud=sol, de=sol.get_estado_display(), a=sol.get_estado_display(),
+                                  usuario=_usuario(usuario), origen='PANTALLA',
+                                  detalle=f'Carga {guia.numero_completo} recogida sin guía del cliente ({bultos} '
+                                          f'bulto(s) · {contenido}): se emite nuestra guía transportista')
+    return guia
+
+
+@transaction.atomic
+def amarrar_guia(carga, usuario=None, serie='', numero='', emisor_ruc=''):
+    """v1.117.45: la guía que el cliente envió después se amarra a la carga recogida sin guía (SG-n): la carga toma su
+    serie y número (y sus datos, si la guía ya llegó por correo, que deja de estar aparte). Sigue con sus bultos, su
+    estado, su despacho y su bitácora. Devuelve la guía."""
+    guia = GuiaCliente.objects.select_for_update(of=('self',)).select_related('estado', 'solicitud', 'cliente') \
+        .get(pk=carga.pk)
+    if guia.tipo != SIN_GUIA:
+        raise ErrorOperador(f'La guía {guia.numero_completo} ya tiene su número.')
+    serie, numero = _numero_guia(serie, numero)
+    ruc = re.sub(r'\D', '', emisor_ruc or '') or guia.cliente.numero_doc
+    if len(ruc) != 11:
+        raise ErrorOperador('El RUC del remitente son 11 dígitos (déjelo vacío si la guía es del cliente).')
+    anterior, sol = guia.numero_completo, guia.solicitud
+    otra = GuiaCliente.objects.select_for_update(of=('self',)).select_related('estado', 'solicitud') \
+        .filter(emisor_ruc=ruc, tipo='09', serie=serie, numero=numero).first()
+    if otra is None and not emisor_ruc and sol is not None:  # la de otro remitente que ya está en la solicitud
+        otra = GuiaCliente.objects.select_for_update(of=('self',)).select_related('estado', 'solicitud')             .filter(solicitud=sol, tipo='09', serie=serie, numero=numero).first()
+        ruc = otra.emisor_ruc if otra is not None else ruc
+    if otra is not None:  # ya llegó por correo (o se cargó su XML/PDF): sus datos pasan a la carga
+        if otra.solicitud_id and otra.solicitud_id != guia.solicitud_id:
+            raise ErrorOperador(f'La guía {otra.numero_completo} es de otra solicitud ({otra.solicitud.numero}).')
+        if otra.guia_transportista_id or _posicion(otra.estado.codigo) >= _posicion('CONFIRMADO'):
+            raise ErrorOperador(f'La guía {otra.numero_completo} ya se recogió aparte: no es la de esta carga.')
+        if otra.datos_completos:
+            for campo in ('emisor_nombre', 'fecha_emision', 'fecha_traslado', 'motivo_traslado',
+                          'destinatario_tipo_doc', 'destinatario_doc', 'destinatario_nombre', 'items'):
+                setattr(guia, campo, getattr(otra, campo))
+            if otra.llegada_ubigeo and otra.llegada_direccion:  # a donde dice la guía
+                guia.llegada_ubigeo, guia.llegada_direccion = otra.llegada_ubigeo, otra.llegada_direccion
+                guia.departamento = guia.provincia = ''
+                guia.poner_destino()
+        guia.origen_datos = otra.origen_datos
+        guia.entrega_direccion = guia.entrega_direccion or otra.entrega_direccion
+        qr, grupo, numero_otra = otra.qr_texto, otra.consolidado, otra.numero_completo
+        BitacoraEstado.objects.filter(guia=otra).update(guia=guia)
+        from core.sustentos import de
+        de(otra).update(object_id=guia.pk)
+        otra.delete()
+        _anular_si_vacio(grupo)
+        if sol is not None:
+            from .cotizacion import al_quitar_guia
+            al_quitar_guia(sol, numero_otra)
+    else:
+        qr = ''
+        if ruc != guia.cliente.numero_doc:
+            remitente = _tercero_por_ruc(ruc)
+            guia.emisor_nombre = remitente.nombre[:200] if remitente is not None else ''
+    guia.tipo, guia.serie, guia.numero, guia.emisor_ruc, guia.qr_texto = '09', serie, numero, ruc, qr
+    guia.save()
+    from .cotizacion import al_renombrar
+    al_renombrar(guia, anterior)
+    _reubicar(guia)
+    asignar_grupo(guia)
+    _a_cotizacion(guia)
+    detalle = f'Guía del cliente {guia.numero_completo} amarrada a la carga {anterior} recogida sin guía'
+    BitacoraEstado.objects.create(guia=guia, de=guia.estado.nombre, a=guia.estado.nombre, estado=guia.estado,
+                                  usuario=_usuario(usuario), origen='PANTALLA', detalle=detalle)
+    if sol is not None:
+        BitacoraEstado.objects.create(solicitud=sol, de=sol.get_estado_display(), a=sol.get_estado_display(),
+                                      usuario=_usuario(usuario), origen='PANTALLA', detalle=detalle)
+    return guia
+
+
 def _bultos(valor):
     """v1.117.35: los bultos (paquetes) que el operador digita al escanear: un entero mayor que 0, o None si no vino."""
     if valor in (None, ''):
@@ -1259,8 +1419,10 @@ def _nueva_guia(partida_ubigeo, partida_direccion, llegada_ubigeo, llegada_direc
         unidad_peso='KGM', numero_bultos=sum(g.bultos for g in guias) or len(guias), efecto_stock='NINGUNO',
         observaciones=observaciones[:500])
     for g in guias:
+        _, ampara, _ = documento_de(g)  # v1.117.45: sin guía del cliente, nuestra guía transportista del recojo
         GuiaItem.objects.create(documento=gr, descripcion=(f'Mercadería de {g.emisor_nombre or g.emisor_ruc} según '
-                                                           f'guía {g.numero_completo}')[:250],
+                                                           f'guía {"transportista " if ampara != g.numero_completo else ""}'
+                                                           f'{ampara}')[:250],
                                 unidad='NIU', cantidad=g.bultos or 1)
     vistos = set()
     for tipo, num, ruc in relacionados:
@@ -1349,10 +1511,15 @@ def emitir_transportista_recojo(solicitud, usuario=None, vehiculo=None, conducto
             numero_bultos=sum(g.bultos for g in lote) or len(lote), efecto_stock='NINGUNO',
             observaciones=f'Recojo {solicitud.numero} · {len(lote)} guía(s) de {solicitud.cliente.nombre}'[:500])
         for g in lote:
-            GuiaItem.objects.create(documento=gr, descripcion=f'{producto_de(solicitud, g)} SEGÚN GUÍA NRO. '
-                                                              f'{g.numero_completo}'[:250],
-                                    unidad='NIU', cantidad=g.bultos or 1)
-            DocumentoRelacionado.objects.create(guia=gr, tipo='09', numero=g.numero_completo, emisor_ruc=g.emisor_ruc)
+            if g.tipo == SIN_GUIA:  # v1.117.45: el cliente no tiene guía: la ampara esta guía (sin relacionada)
+                GuiaItem.objects.create(documento=gr, descripcion=f'{contenido_de(g)} (SIN GUÍA DEL REMITENTE)'[:250],
+                                        unidad='NIU', cantidad=g.bultos or 1)
+            else:
+                GuiaItem.objects.create(documento=gr, descripcion=f'{producto_de(solicitud, g)} SEGÚN GUÍA NRO. '
+                                                                  f'{g.numero_completo}'[:250],
+                                        unidad='NIU', cantidad=g.bultos or 1)
+                DocumentoRelacionado.objects.create(guia=gr, tipo='09', numero=g.numero_completo,
+                                                    emisor_ruc=g.emisor_ruc)
             g.guia_transportista = gr
             g.save(update_fields=['guia_transportista'])
             BitacoraEstado.objects.create(guia=g, de=g.estado.nombre, a=g.estado.nombre, estado=g.estado,
@@ -1403,6 +1570,10 @@ def emitir_consolidada(grupo, usuario=None, agencia=None, llegada_ubigeo='', lle
     guias = [g for g in todas if g.estado.codigo != 'ATENDIDO']
     if not guias:
         raise ErrorOperador('Todavía no se recoge ninguna guía de este grupo.')
+    sin_guia = pendientes_de_guia(guias)  # v1.117.45: la carga sin guía del cliente va con nuestra GRE-T
+    if sin_guia:
+        raise ErrorOperador(f'{", ".join(sin_guia[:5])} se recogió sin guía del cliente: emita primero su guía '
+                            f'transportista del recojo (en su solicitud) o mueva la carga a otro grupo.')
     sin_datos = [g.numero_completo for g in guias if not g.datos_completos or g.serie == 'QR']
     if sin_datos:
         raise ErrorOperador(f'Faltan los datos de {len(sin_datos)} guía(s) ({", ".join(sin_datos[:5])}): espere su '
@@ -1428,7 +1599,7 @@ def emitir_consolidada(grupo, usuario=None, agencia=None, llegada_ubigeo='', lle
                                           detalle=f'No viaja en {grupo.numero}: aún no se recoge')
     gr = _nueva_guia(partida_ubigeo, partida_direccion, llegada_ubigeo, llegada_direccion,
                      agencia or _empresa_tercero(), cfg.serie_consolidada, guias,
-                     [('09', g.numero_completo, g.emisor_ruc) for g in guias], transportista, fecha,
+                     [documento_de(g) for g in guias], transportista, fecha,
                      f'Consolidado {grupo.numero} · {len(guias)} guía(s) de clientes hacia {grupo.destino}')
     grupo.guia, grupo.agencia_destino, grupo.transportista = gr, agencia, transportista or grupo.transportista
     grupo.llegada_ubigeo, grupo.llegada_direccion, grupo.estado = llegada_ubigeo, llegada_direccion[:250], 'EMITIDO'
@@ -1613,7 +1784,7 @@ def generar_ultimo_tramo(grupo, usuario=None, foto_recibo=None, ahora=None, guia
     emitidas = []
     for guias in grupos.values():
         primera = guias[0]
-        relacionados = [('09', g.numero_completo, g.emisor_ruc) for g in guias]
+        relacionados = [documento_de(g) for g in guias]  # v1.117.45: sin guía del cliente, nuestra GRE-T
         if grupo.guia_id:
             relacionados.append(('09', f'{grupo.guia.serie}-{int(grupo.guia.numero)}', empresa.ruc))
         if grupo.doc_transportista_tipo == '31' and grupo.doc_transportista_numero and grupo.transportista_id:

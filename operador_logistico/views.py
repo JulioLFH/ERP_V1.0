@@ -150,6 +150,17 @@ def solicitud(request, pk):
                 messages.success(request, f'Guía {guia.numero_completo} {"registrada" if creada else "completada"} '
                                           f'a mano · {guia.destino}' + (' · recogida' if guia.recogida_en else
                                                                        ' · por recoger') + '.')
+            elif accion == 'amarrar':  # v1.117.45: la guía del cliente para la carga recogida sin guía
+                if not puede(request.user, 'operador_logistico.planificar'):
+                    raise PermissionDenied
+                carga = sol.guias.filter(pk=request.POST.get('guia') or 0, tipo=srv.SIN_GUIA).first()
+                if carga is None:
+                    raise srv.ErrorOperador('Esa carga ya no está pendiente de su guía.')
+                anterior = carga.numero_completo
+                guia = srv.amarrar_guia(carga, request.user, request.POST.get('serie', ''),
+                                        request.POST.get('numero', ''), request.POST.get('emisor_ruc', ''))
+                messages.success(request, f'Guía {guia.numero_completo} amarrada a la carga {anterior}'
+                                          f' · {guia.destino}.')
             elif accion == 'transportista':  # v1.117.31: guía transportista (31) del recojo
                 if not puede(request.user, 'operador_logistico.planificar'):
                     raise PermissionDenied
@@ -183,8 +194,10 @@ def solicitud(request, pk):
     guias = list(sol.guias.select_related('estado', 'consolidado', 'operador_destino', 'guia_transportista'))
     for g in guias:  # v1.117.32: la escaneada por error se puede quitar
         g.quitable = srv.puede_quitarse(g)
+    por_amarrar = [g for g in guias if g.sin_guia]  # v1.117.45: recogidas sin guía del cliente
+    sueltas = [g for g in guias if not g.sin_guia and not g.recogida_en] if por_amarrar else []
     return render(request, 'operador_logistico/solicitud.html', {
-        'sol': sol, 'guias': guias,
+        'sol': sol, 'guias': guias, 'por_amarrar': por_amarrar, 'sueltas': sueltas,
         'fecha_sugerida': sol.fecha_recojo or timezone.localdate(sol.creado),  # v1.117.35: o el día del correo
         'agencia': srv.guias_agencia_de_solicitud(sol),
         'por_emitir': por_emitir, 'vehiculos': Vehiculo.objects.filter(activo=True) if por_emitir else [],

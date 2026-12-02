@@ -219,6 +219,7 @@
     $('ver-escaneadas').classList.toggle('oculto', !recojo || !n);
     $('ver-escaneadas').textContent = 'Guías escaneadas (' + n + ')';
     $('ir-manual').classList.toggle('oculto', estado.paso !== 'RECOJO' || !estado.sol || estado.fin);
+    $('ir-sin-guia').classList.toggle('oculto', estado.paso !== 'RECOJO' || !estado.sol || estado.fin);
     var varios = !!(recojo && recojo.destinos && recojo.destinos.length > 1);
     document.querySelectorAll('.cambiar-destino').forEach(function (b) { b.classList.toggle('oculto', !varios); });
     $('a-solicitudes').classList.toggle('oculto', estado.paso !== 'RECOJO' || estado.fin);
@@ -380,7 +381,24 @@
     r.className = 'resultado ' + clase; r.textContent = texto;
     window.scrollTo(0, 0);
   }
+  // v1.117.45: el cliente no tiene guía: la misma pantalla, sin serie ni número y con «qué se recoge»
+  var sinGuia = false;
+  function abrirManual(sg) {
+    sinGuia = sg;
+    $('manual-titulo').textContent = sg ? 'Recoger sin guía' : 'Llenar la guía a mano';
+    $('m-nota-sg').classList.toggle('oculto', !sg);
+    $('m-que').classList.toggle('oculto', !sg);
+    $('m-numeracion').classList.toggle('oculto', sg);
+    $('m-mas').classList.toggle('oculto', sg);
+    $('m-guardar').textContent = sg ? 'Guardar la carga' : 'Guardar la guía';
+  }
+  $('ir-sin-guia').addEventListener('click', function () {
+    $('ir-manual').click();
+    abrirManual(true);
+    setTimeout(function () { try { $('m-contenido').focus(); } catch (e) {} }, 320);
+  });
   $('ir-manual').addEventListener('click', function () {
+    abrirManual(false);
     detenerCamara();
     $('form-manual').reset();
     $('form-manual').querySelectorAll('.campo').forEach(function (c) { c.classList.remove('error'); });
@@ -397,15 +415,19 @@
     var m = { serie: v('m-serie').toUpperCase(), numero: v('m-numero').replace(/\D/g, ''), bultos: v('m-bultos'),
       peso: v('m-peso').replace(',', '.'), ruc: v('m-ruc').replace(/\D/g, ''), destinatario_doc: v('m-dest-doc').replace(/\D/g, ''),
       destinatario: v('m-dest-nombre'), fecha: v('m-fecha'), direccion: '', ubigeo: '' };
+    if (sinGuia) { m = { sin_guia: 1, contenido: v('m-contenido'), bultos: m.bultos, peso: m.peso, direccion: '', ubigeo: '' }; }
     var sel = $('m-llegada'), lista = llegadasManual();
     if (sel && sel.value !== 'otra') { m.direccion = lista[+sel.value].direccion; m.ubigeo = lista[+sel.value].ubigeo; }
     else { m.direccion = v('m-direccion'); m.ubigeo = v('m-ubigeo').replace(/\D/g, ''); }
     var malos = [];
-    if (!/^[A-Z0-9]{4}$/.test(m.serie)) malos.push('m-serie');
-    if (!m.numero) malos.push('m-numero');
+    if (sinGuia) { if (m.contenido.length < 3) malos.push('m-contenido'); }
+    else {
+      if (!/^[A-Z0-9]{4}$/.test(m.serie)) malos.push('m-serie');
+      if (!m.numero) malos.push('m-numero');
+      if (m.ruc && m.ruc.length !== 11) malos.push('m-ruc');
+    }
     if (!(+m.bultos > 0)) malos.push('m-bultos');
     if (!(+m.peso > 0)) malos.push('m-peso');
-    if (m.ruc && m.ruc.length !== 11) malos.push('m-ruc');
     if (!sel || sel.value === 'otra') {
       if (!m.direccion) malos.push('m-direccion');
       if (m.ubigeo.length !== 6) malos.push('m-ubigeo');
@@ -416,16 +438,16 @@
   $('form-manual').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var m = datosManual();
-    if (!m) { mal(); avisoManual('mal', 'Revise lo marcado en rojo: serie (4 letras o números), número, bultos, peso y punto de llegada.'); return; }
+    if (!m) { mal(); avisoManual('mal', sinGuia ? 'Revise lo marcado en rojo: qué se recoge, bultos, peso y punto de llegada.' : 'Revise lo marcado en rojo: serie (4 letras o números), número, bultos, peso y punto de llegada.'); return; }
     var registro = {
       id_local: String(Date.now()) + Math.random().toString(16).slice(2, 8), paso: 'RECOJO', qr: '', id: '',
       latitud: estado.gps ? estado.gps.lat : '', longitud: estado.gps ? estado.gps.lng : '',
-      cuando: new Date().toISOString(), foto: null, titulo: 'Guía ' + m.serie + '-' + m.numero + ' (a mano)',
+      cuando: new Date().toISOString(), foto: null, titulo: m.sin_guia ? 'Carga sin guía (' + m.bultos + ' bulto(s))' : 'Guía ' + m.serie + '-' + m.numero + ' (a mano)',
       solicitud: String(estado.sol.solicitud), grupo_destino: estado.dest ? estado.dest.clave : '',
       manual: JSON.stringify(m)
     };
     var boton = $('m-guardar'); boton.disabled = true; boton.textContent = 'Guardando…';
-    var listo = function () { boton.disabled = false; boton.textContent = 'Guardar la guía'; };
+    var listo = function () { boton.disabled = false; boton.textContent = sinGuia ? 'Guardar la carga' : 'Guardar la guía'; };
     enviar(registro).then(function (j) {
       listo();
       if ('recojo' in j) pintarTerminar(j.recojo);

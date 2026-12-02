@@ -584,6 +584,117 @@ class GuiaManualTest(Base):
         self.assertContains(r, 'Guía T003-22 registrada a mano · TRUJILLO (LA LIBERTAD)')
 
 
+
+@patch('operador_logistico.lector_qr.obtener_datos_de_enlace',
+       side_effect=AssertionError('la carga sin guía no consulta SUNAT'))
+class SinGuiaTest(Base):
+    """v1.117.45: el cliente no tiene guía: el operador recoge la carga igual (SG-n) y logística amarra su guía después."""
+    def setUp(self):
+        super().setUp()
+        procesar_correo(correo('Despachos@Cliente.pe', 'Pedido', SIN_GUIAS, []))
+        self.sol = SolicitudRecojo.objects.get()
+        self.arequipa = 'AREQUIPA|AREQUIPA'
+
+    def recoger(self, **kw):
+        datos = {'bultos': '3', 'peso': '12,5', 'contenido': 'cajas  de mochilas', 'destino': self.arequipa}
+        datos.update(kw)
+        return srv.recoger_sin_guia(self.admin, self.sol, **datos)
+
+    def test_la_guia_la_emitimos_nosotros(self, _):
+        """La guía transportista del recojo lleva la carga sin relacionada y luego la ampara en la del despacho."""
+        from core.models import Empresa
+        from logistica.models import Conductor, Vehiculo
+        g = self.recoger()
+        grupo = g.consolidado
+        srv.confirmar_grupo(grupo, self.admin)
+        with self.assertRaisesMessage(srv.ErrorOperador, 'SG-1 se recogió sin guía del cliente: emita primero'):
+            srv.emitir_consolidada(grupo, self.admin, llegada_ubigeo='040101', llegada_direccion='Agencia AQP')
+        v = Vehiculo.objects.create(placa='A7A897', marca='Hyundai')
+        c = Conductor.objects.create(numero_doc='44799506', nombres='Luis', apellidos='García', licencia='Q44799506')
+        [gt] = srv.emitir_transportista_recojo(self.sol, self.admin, v, c)
+        self.assertEqual((gt.tipo, gt.remitente, gt.numero_bultos), ('31', self.sol.cliente, 3))
+        self.assertEqual([i.descripcion for i in gt.items.all()], ['CAJAS DE MOCHILAS (SIN GUÍA DEL REMITENTE)'])
+        self.assertFalse(gt.relacionados.exists())
+        gr = srv.emitir_consolidada(grupo, self.admin, llegada_ubigeo='040101', llegada_direccion='Agencia AQP')
+        self.assertEqual([(d.tipo, d.numero, d.emisor_ruc) for d in gr.relacionados.all()],
+                         [('31', f'{gt.serie}-{gt.numero}', Empresa.actual().ruc)])
+        self.assertIn(f'según guía transportista {gt.serie}-{gt.numero}', gr.items.get().descripcion)
+
+    def test_recoge_sin_guia_bloquea_el_despacho_y_se_amarra(self, _):
+        g = self.recoger(id_local='a1')
+        g.refresh_from_db()
+        self.assertTrue(g.sin_guia)
+        self.assertEqual((g.numero_completo, g.estado.codigo, g.departamento, g.bultos, str(g.peso)),
+                         ('SG-1', 'CONFIRMADO', 'AREQUIPA', 3, '12.500'))
+        self.assertEqual(g.items[0]['descripcion'], 'cajas de mochilas')
+        self.assertTrue(self.sol.bitacora.filter(detalle__contains='recogida sin guía del cliente').exists())
+        with self.assertRaises(srv.ErrorOperador) as e:  # el celular reintentó sin señal
+            self.recoger(id_local='a1')
+        self.assertTrue(e.exception.repetida)
+        self.assertEqual(self.recoger().numero_completo, 'SG-2')
+        self.assertEqual(srv.pendientes_de_guia(self.sol.guias.all()), ['SG-2', 'SG-1'])
+        grupo = g.consolidado
+        self.assertIsNotNone(grupo)
+        srv.confirmar_grupo(grupo, self.admin)
+        with self.assertRaisesMessage(srv.ErrorOperador, 'se recogió sin guía del cliente: emita primero'):
+            srv.emitir_consolidada(grupo, self.admin)
+        guia = srv.amarrar_guia(g, self.admin, 'T003-15108')
+        guia.refresh_from_db()
+        self.assertEqual((guia.pk, guia.numero_completo, guia.tipo, guia.emisor_ruc, guia.qr_texto),
+                         (g.pk, 'T003-15108', '09', RUC_CLIENTE, ''))
+        self.assertFalse(guia.sin_guia)
+        self.assertEqual((guia.estado.codigo, guia.bultos), ('CONFIRMADO', 3))
+        self.assertTrue(guia.bitacora.filter(detalle__contains='amarrada a la carga SG-1').exists())
+        with self.assertRaisesMessage(srv.ErrorOperador, 'ya tiene su número'):
+            srv.amarrar_guia(guia, self.admin, 'T003-1')
+
+    def test_amarra_la_guia_que_llego_por_correo(self, _):
+        g = self.recoger()
+        real, _ = srv.registrar_guia_xml(xml_guia(serie='EG01', numero=7, bultos=2), self.sol.cliente, self.sol)
+        self.assertNotEqual(real.pk, g.pk)
+        guia = srv.amarrar_guia(g, self.admin, 'EG01', '7')
+        self.assertEqual(GuiaCliente.objects.filter(serie='EG01').get().pk, g.pk)  # la del correo ya no está aparte
+        self.assertEqual((guia.numero_completo, guia.destinatario_nombre, guia.origen_datos, guia.bultos),
+                         ('EG01-7', 'Destino Arequipa SAC', 'XML', 3))
+        self.assertTrue(guia.bitacora.filter(detalle__startswith='Guía cargada de su XML').exists())
+        self.assertEqual(self.sol.guias.count(), 1)
+
+    def test_valida_lo_que_se_escribe(self, _):
+        for kw, texto in (({'contenido': ''}, 'qué se recoge'), ({'peso': '0'}, 'bultos y el peso'),
+                          ({'bultos': 'x'}, 'solo números'), ({'destino': None}, 'Falta a dónde va'),
+                          ({'llegada_ubigeo': '230101', 'llegada_direccion': 'Av. Bolognesi 9'}, 'no de AREQUIPA')):
+            with self.subTest(kw=kw), self.assertRaisesMessage(srv.ErrorOperador, texto):
+                self.recoger(**kw)
+        self.assertEqual(GuiaCliente.objects.count(), 0)
+        g = self.recoger()
+        for kw, texto in (({'serie': 'T3', 'numero': '1'}, 'La serie de la guía son 4'),
+                          ({'serie': 'T003', 'numero': '1', 'emisor_ruc': '123'}, 'RUC del remitente son 11')):
+            with self.subTest(kw=kw), self.assertRaisesMessage(srv.ErrorOperador, texto):
+                srv.amarrar_guia(g, self.admin, **kw)
+
+    def test_celular_y_erp(self, _):
+        import json
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse('operador_logistico:movil')), 'Recoger sin guía')
+        datos = {'paso': 'RECOJO', 'solicitud': self.sol.pk, 'grupo_destino': self.arequipa, 'id_local': 'z9',
+                 'manual': json.dumps({'sin_guia': 1, 'contenido': 'Sacos de arroz', 'bultos': '4', 'peso': '200',
+                                       'direccion': '', 'ubigeo': ''})}
+        j = self.client.post(reverse('operador_logistico:movil_registrar'), datos).json()
+        self.assertTrue(j['ok'], j)
+        self.assertIn('Recogida sin guía: SG-1 · 4 bulto(s). La guía la emite logística', j['mensaje'])
+        j = self.client.post(reverse('operador_logistico:movil_registrar'), datos).json()  # reenvío de la cola
+        self.assertTrue(j['ok'] and j['repetida'], j)
+        self.assertEqual(GuiaCliente.objects.count(), 1)
+        url = reverse('operador_logistico:solicitud', args=[self.sol.pk])
+        r = self.client.get(url)
+        self.assertContains(r, 'sin guía del cliente')
+        self.assertContains(r, 'Amarrar guía')
+        g = GuiaCliente.objects.get()
+        r = self.client.post(url, {'accion': 'amarrar', 'guia': g.pk, 'serie': 'T003-15108'}, follow=True)
+        self.assertContains(r, 'Guía T003-15108 amarrada a la carga SG-1')
+        self.assertNotContains(r, 'Amarrar guía')
+
+
 class SeguimientoTest(TransportistaRecojoTest):
     """v1.117.35: el operador digita los bultos al escanear (van a la guía transportista), la fecha del recojo al
     asignar el operador (sugerida: la pedida o el día del correo) y las guías de la agencia se adjuntan al despacho

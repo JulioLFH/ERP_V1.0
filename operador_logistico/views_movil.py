@@ -149,6 +149,19 @@ def _guia_manual(request, P, sol):
             raise ValueError
     except ValueError:
         return _json({'ok': False, 'mensaje': 'No llegaron los datos de la guía.', 'id_local': P.get('id_local')})
+    if m.get('sin_guia'):  # v1.117.45: el cliente no tiene guía: se recoge igual, pendiente de su guía
+        try:
+            guia = srv.recoger_sin_guia(request.user, sol, m.get('bultos'), m.get('peso'), m.get('contenido', ''),
+                                        _destino(P), m.get('ubigeo', ''), m.get('direccion', ''), P.get('latitud'),
+                                        P.get('longitud'), _cuando(P.get('cuando')), P.get('id_local', '')[:40])
+        except srv.ErrorOperador as exc:
+            return _json({'ok': exc.repetida, 'repetida': exc.repetida, 'mensaje': str(exc),
+                          'id_local': P.get('id_local'), **_recojo(request.user, 'RECOJO', _fresca(sol))})
+        sol = _fresca(sol)
+        return _json({'ok': True, 'mensaje': f'Recogida sin guía: {guia.numero_completo} · {guia.bultos} bulto(s). '
+                                             f'La guía la emite logística (guía transportista del recojo) · '
+                                             f'{srv.texto_avance(sol)}', 'id_local': P.get('id_local'),
+                      **_recojo(request.user, 'RECOJO', sol)})
     try:
         guia, _ = srv.registrar_guia_manual(
             request.user, sol, m.get('serie', ''), m.get('numero', ''), m.get('bultos'), m.get('peso'), _destino(P),

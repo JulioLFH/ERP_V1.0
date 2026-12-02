@@ -510,6 +510,11 @@ class GuiaCliente(models.Model):
         return f'{self.serie}-{self.numero}'
 
     @property
+    def sin_guia(self):
+        """v1.117.45: carga recogida sin guía del cliente (SG-n), pendiente de amarrar su guía."""
+        return self.tipo == 'SG'
+
+    @property
     def destino(self):
         if not self.departamento:
             return ''

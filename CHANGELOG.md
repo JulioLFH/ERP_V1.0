@@ -3,6 +3,11 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.45 — 01/12/2026 · Operador logístico: recoger la carga aunque el cliente no tenga guía
+- **Celular:** nuevo botón «Recoger sin guía». El operador escribe qué recoge, los bultos, el peso y a dónde va (la entrega del pedido u otra dirección con su ubigeo). La carga queda recogida como «SG-1», «SG-2»… del cliente, en su despacho y en la cotización en borrador; también se guarda sin señal y no se duplica al reenviarse.
+- **La guía la emitimos nosotros:** la guía transportista del recojo incluye la carga con lo que se recogió («… (SIN GUÍA DEL REMITENTE)») y sin guía del cliente relacionada. Luego esa guía transportista ampara la carga como documento relacionado en la guía del despacho y en la del último tramo. El despacho no se emite con una carga sin guía hasta tener su guía transportista del recojo (o se mueve la carga a otro grupo).
+- **Solicitud:** la carga se ve con la marca «sin guía del cliente». Si el cliente envía su guía después, se puede amarrar (opcional): se escribe su serie-número o se elige la que ya llegó por correo, cuyos datos pasan a la carga. La carga conserva sus bultos, su estado, su despacho y su bitácora.
+
 ## v1.117.44 — 01/12/2026 · Logística: quién paga el flete en la guía de remisión transportista
 - **Guía transportista (31):** nuevo campo **«Quién paga el flete»** con los valores de SUNAT: Remitente (por defecto), Subcontratador o Tercero. Si paga un tercero se elige quién (con RUC o DNI). Se ve en el detalle y en la impresión de la guía.
 - **Envío directo a SUNAT:** el XML lleva el indicador en `cac:Shipment/cbc:SpecialInstructions` (`SUNAT_Envio_IndicadorPagadorFlete_Remitente`, `_Subcontratador` o `_Tercero`, Anexo 28 de la R.S. 123-2022/SUNAT), con lo que deja de salir la observación **4388**.
