@@ -101,6 +101,55 @@ class AgenciasTest(Base):
         self.assertNotContains(self.client.get(tablero), 'Envío Rápido · La Victoria (LA VICTORIA')
 
 
+class EditarAgenciaTest(Base):
+    """v1.117.50: la agencia y sus sedes se editan, con su ubigeo."""
+
+    def test_edita_agencia_y_sede(self):
+        agencia, _ = srv.registrar_agencia('10400000001', 'Courier Prueba', direccion='Av. 28 de Julio 1204',
+                                           ubigeo='150115')
+        self.assertEqual((agencia.tercero.direccion, agencia.tercero.ubigeo), ('Av. 28 de Julio 1204', '150115'))
+        srv.editar_agencia(agencia, 'Courier Prueba EIRL', 'CP Courier', '999000111', 'Av. Grau 10', '150101')
+        agencia.refresh_from_db()
+        agencia.tercero.refresh_from_db()
+        self.assertEqual((str(agencia), agencia.tercero.nombre, agencia.tercero.ubigeo, agencia.telefono),
+                         ('CP Courier', 'Courier Prueba EIRL', '150101', '999000111'))
+        with self.assertRaises(srv.ErrorOperador):
+            srv.editar_agencia(agencia, 'Courier Prueba EIRL', ubigeo='123')
+        # la sede corregida pasa a los despachos que aún no salen
+        sede = srv.agregar_sede(agencia, '', 'Av. 28 de Julio 1204', '150115', embarque=True)
+        self.solicitud_con_guias({'numero': 1})
+        grupo = Consolidado.objects.get()
+        srv.planificar_destino(grupo, self.admin, sede_embarque=sede)
+        sede, n = srv.editar_sede(sede, 'La Victoria', 'Av. 28 de Julio 1250', '150115', embarque=True, llegada=True)
+        grupo.refresh_from_db()
+        self.assertEqual((n, sede.nombre, sede.llegada, grupo.embarque_direccion),
+                         (1, 'La Victoria', True, 'Av. 28 de Julio 1250'))
+        with self.assertRaises(srv.ErrorOperador):
+            srv.editar_sede(sede, 'X', 'Av. 28 de Julio 1250', '150115')  # sin uso
+
+    def test_pantalla_de_edicion(self):
+        agencia, _ = srv.registrar_agencia('10400000001', 'Courier Prueba')
+        sede = srv.agregar_sede(agencia, 'La Victoria', 'Av. 28 de Julio 1204', '150115', embarque=True)
+        self.client.force_login(self.admin)
+        url = reverse('operador_logistico:agencias')
+        r = self.client.get(url, {'editar_sede': sede.pk})
+        self.assertContains(r, 'Editar sede La Victoria')
+        self.assertContains(r, 'data-valor="150115"')
+        self.assertContains(self.client.get(url, {'editar_agencia': agencia.pk}), 'Editar agencia')
+        r = self.client.post(url, {'accion': 'editar_sede', 'fila': sede.pk, 'nombre': 'La Victoria',
+                                   'direccion': 'Av. 28 de Julio 1204', 'ubigeo': '150101', 'llegada': '1'})
+        self.assertEqual(r.status_code, 302)
+        sede.refresh_from_db()
+        self.assertEqual((sede.ubigeo, sede.distrito, sede.embarque, sede.llegada), ('150101', 'LIMA', False, True))
+        r = self.client.post(url, {'accion': 'editar_sede', 'fila': sede.pk, 'direccion': 'Av. 28 de Julio 1204',
+                                   'ubigeo': '', 'llegada': '1'})
+        self.assertIn(f'editar_sede={sede.pk}', r['Location'])  # con error vuelve a la edición
+        r = self.client.post(url, {'accion': 'editar_agencia', 'fila': agencia.pk, 'razon_social': 'Courier Prueba SAC',
+                                   'nombre': 'JF', 'direccion': 'Av. Grau 10', 'ubigeo': '150115', 'telefono': ''})
+        agencia.tercero.refresh_from_db()
+        self.assertEqual((agencia.tercero.nombre, agencia.tercero.ubigeo), ('Courier Prueba SAC', '150115'))
+
+
 class PorProvinciaTest(Base):
     """La guía remitente agrupa por departamento y provincia de destino (lo pidió el operador logístico)."""
 

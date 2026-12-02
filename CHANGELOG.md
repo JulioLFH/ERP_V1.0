@@ -3,6 +3,12 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.50 — 02/12/2026 · Operador logístico: editar agencias de envío y sus sedes
+- **Agencias de envío:** cada agencia y cada sede tienen su botón **Editar** (lápiz). La agencia corrige su nombre comercial, razón social, teléfono, dirección fiscal y **ubigeo** (el RUC no cambia). La sede corrige su nombre, dirección, **ubigeo** (departamento, provincia y distrito), uso y teléfono.
+- Al corregir una sede, los despachos que aún no salen y la usan toman la nueva dirección y ubigeo; los ya emitidos no cambian.
+- Al registrar la agencia también se puede poner su dirección fiscal y ubigeo.
+- El selector de ubigeo en cascada funciona con varios formularios en la misma pantalla.
+
 ## v1.117.49 — 02/12/2026 · Operador logístico: agencias de envío y despacho por departamento y provincia
 - **Agencias de envío** (Planificación › Agencias de envío): se registra cada agencia con su RUC (va como transportista en la guía remitente) y sus sedes, con dirección y ubigeo elegido por departamento, provincia y distrito: **dónde se deja la carga** (casi siempre en La Victoria) y **dónde llega** en cada destino. Una sede o agencia se puede dejar de ofrecer sin afectar los despachos anteriores.
 - **Ruta de destino:** al planificar el despacho (tablero por destino o ruta de recojo) se elige la sede donde se deja y la sede de llegada en ese destino; la agencia, la dirección y el ubigeo van solos a la guía remitente (parte de la sede de embarque y llega a la sede de destino). El siguiente despacho a ese destino repite las mismas sedes. Sigue pudiéndose escribir otra agencia o dirección a mano.

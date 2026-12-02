@@ -711,20 +711,41 @@ def operadores_recojo(request):
 @login_required
 def agencias(request):
     """v1.117.49: las agencias de envío (su RUC va como transportista en la guía remitente) y sus sedes: donde los
-    operadores de recojo dejan la carga (casi siempre en La Victoria) y donde llega en cada destino."""
+    operadores de recojo dejan la carga (casi siempre en La Victoria) y donde llega en cada destino. v1.117.50: se
+    editan (?editar_agencia= / ?editar_sede=), con su ubigeo."""
+    from django.urls import reverse
+
     from .models import AgenciaEnvio, SedeAgencia
     planificar = puede(request.user, 'operador_logistico.planificar')
+    url = reverse('operador_logistico:agencias')
     if request.method == 'POST':
         if not planificar:
             raise PermissionDenied
         P = request.POST
         accion = P.get('accion')
+        volver = url
         try:
             if accion == 'agencia':
                 agencia, creada = srv.registrar_agencia(P.get('ruc'), P.get('razon_social'), P.get('nombre'),
-                                                        P.get('telefono'), request.user)
+                                                        P.get('telefono'), request.user, P.get('direccion'),
+                                                        P.get('ubigeo'))
                 messages.success(request, f'Agencia {agencia} {"registrada" if creada else "actualizada"}: agregue '
                                           f'sus sedes abajo.')
+            elif accion == 'editar_agencia':
+                agencia = get_object_or_404(AgenciaEnvio, pk=P.get('fila') or 0)
+                volver = f'{url}?editar_agencia={agencia.pk}#form-agencia'
+                srv.editar_agencia(agencia, P.get('razon_social'), P.get('nombre'), P.get('telefono'),
+                                   P.get('direccion'), P.get('ubigeo'))
+                volver = url
+                messages.success(request, f'Agencia {agencia} actualizada.')
+            elif accion == 'editar_sede':
+                sede = get_object_or_404(SedeAgencia, pk=P.get('fila') or 0)
+                volver = f'{url}?editar_sede={sede.pk}#form-sede'
+                sede, n = srv.editar_sede(sede, P.get('nombre'), P.get('direccion'), P.get('ubigeo'),
+                                          P.get('embarque') == '1', P.get('llegada') == '1', P.get('telefono'))
+                volver = url
+                messages.success(request, f'Sede {sede.nombre} actualizada ({sede.lugar})'
+                                          + (f'; {n} despacho(s) por salir tomaron la nueva dirección.' if n else '.'))
             elif accion == 'sede':
                 agencia = AgenciaEnvio.objects.filter(pk=P.get('agencia') or 0, activa=True).first()
                 if agencia is None:
@@ -741,10 +762,15 @@ def agencias(request):
                                           f'cambian).')
         except srv.ErrorOperador as exc:
             _error(request, exc)
-        return redirect('operador_logistico:agencias')
+        return redirect(volver)
     lista = AgenciaEnvio.objects.filter(activa=True).select_related('tercero').prefetch_related('sedes')
+    valor = request.GET.get('editar_agencia', '')
+    editar_agencia = AgenciaEnvio.objects.filter(pk=valor, activa=True).select_related('tercero').first()         if valor.isdigit() and planificar else None
+    valor = request.GET.get('editar_sede', '')
+    editar_sede = SedeAgencia.objects.filter(pk=valor, activa=True).select_related('agencia').first()         if valor.isdigit() and planificar else None
     return render(request, 'operador_logistico/agencias.html', {
-        'agencias': [(a, [s for s in a.sedes.all() if s.activa]) for a in lista], 'planificar': planificar})
+        'agencias': [(a, [s for s in a.sedes.all() if s.activa]) for a in lista], 'planificar': planificar,
+        'editar_agencia': editar_agencia, 'editar_sede': editar_sede})
 
 
 @login_required

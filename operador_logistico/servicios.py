@@ -1301,15 +1301,27 @@ def _nombre(u):
 
 # ---------------------------------------------------------------- v1.117.49: agencias de envío y sus sedes
 @transaction.atomic
-def registrar_agencia(ruc, razon_social, nombre='', telefono='', usuario=None):
+def _ubigeo_valido(ubigeo, opcional=False):
+    from core import ubigeo as tabla_ubigeo
+    ubigeo = (ubigeo or '').strip()
+    if opcional and not ubigeo:
+        return ''
+    if not (len(ubigeo) == 6 and ubigeo.isdigit()) or ubigeo not in tabla_ubigeo.tabla():
+        raise ErrorOperador(f'El ubigeo «{ubigeo}» no es válido: elija departamento, provincia y distrito '
+                            f'(La Victoria es 150115).')
+    return ubigeo
+
+
+def registrar_agencia(ruc, razon_social, nombre='', telefono='', usuario=None, direccion='', ubigeo=''):
     """La agencia de envío con su RUC (va como transportista en la guía remitente). Si el RUC ya está como cliente o
-    proveedor se usa ese tercero (pasa a proveedor también)."""
+    proveedor se usa ese tercero (pasa a proveedor también). v1.117.50: con su dirección fiscal y ubigeo."""
     from core.models import Tercero
 
     from .models import AgenciaEnvio
     ruc, razon_social = re.sub(r'\D', '', ruc or ''), (razon_social or '').strip()
     if len(ruc) != 11:
         raise ErrorOperador('El RUC de la agencia tiene 11 dígitos.')
+    ubigeo = _ubigeo_valido(ubigeo, opcional=True)
     tercero = Tercero.objects.filter(numero_doc=ruc).first()
     if tercero is None:
         if len(razon_social) < 3:
@@ -1319,6 +1331,10 @@ def registrar_agencia(ruc, razon_social, nombre='', telefono='', usuario=None):
     elif tercero.tipo == 'CLIENTE':
         tercero.tipo = 'AMBOS'
         tercero.save(update_fields=['tipo'])
+    if (direccion or '').strip() or ubigeo:
+        tercero.direccion = (direccion or '').strip()[:250] or tercero.direccion
+        tercero.ubigeo = ubigeo or tercero.ubigeo
+        tercero.save(update_fields=['direccion', 'ubigeo'])
     agencia, creada = AgenciaEnvio.objects.get_or_create(tercero=tercero)
     agencia.nombre = (nombre or '').strip()[:120] or agencia.nombre
     agencia.telefono = (telefono or '').strip()[:50] or agencia.telefono
@@ -1327,20 +1343,50 @@ def registrar_agencia(ruc, razon_social, nombre='', telefono='', usuario=None):
     return agencia, creada
 
 
-def agregar_sede(agencia, nombre='', direccion='', ubigeo='', embarque=False, llegada=False, telefono=''):
-    from core import ubigeo as tabla_ubigeo
+@transaction.atomic
+def editar_agencia(agencia, razon_social='', nombre='', telefono='', direccion='', ubigeo=''):
+    """v1.117.50: corrige la agencia: nombre comercial, razón social, teléfono, dirección fiscal y ubigeo (el RUC no
+    cambia: es otra agencia)."""
+    razon_social = (razon_social or '').strip()
+    if len(razon_social) < 3:
+        raise ErrorOperador('Escriba la razón social de la agencia (como figura en su RUC).')
+    t = agencia.tercero
+    t.nombre, t.direccion = razon_social[:200], (direccion or '').strip()[:250]
+    t.ubigeo = _ubigeo_valido(ubigeo, opcional=True)
+    t.save(update_fields=['nombre', 'direccion', 'ubigeo'])
+    agencia.nombre, agencia.telefono = (nombre or '').strip()[:120], (telefono or '').strip()[:50]
+    agencia.save(update_fields=['nombre', 'telefono'])
+    return agencia
 
-    from .models import SedeAgencia
-    nombre, direccion, ubigeo = (nombre or '').strip(), (direccion or '').strip(), (ubigeo or '').strip()
+
+def _datos_sede(nombre, direccion, ubigeo, embarque, llegada, telefono):
+    nombre, direccion = (nombre or '').strip(), (direccion or '').strip()
     if len(direccion) < 5:
         raise ErrorOperador('Escriba la dirección de la sede.')
-    if not (len(ubigeo) == 6 and ubigeo.isdigit()) or ubigeo not in tabla_ubigeo.tabla():
-        raise ErrorOperador(f'El ubigeo «{ubigeo}» no es válido: son 6 dígitos (La Victoria es 150115).')
+    ubigeo = _ubigeo_valido(ubigeo)
     if not (embarque or llegada):
         raise ErrorOperador('Marque si en la sede se deja la carga, si llega carga, o ambas.')
-    return SedeAgencia.objects.create(agencia=agencia, nombre=(nombre or direccion)[:80], direccion=direccion[:250],
-                                      ubigeo=ubigeo, embarque=bool(embarque), llegada=bool(llegada),
-                                      telefono=(telefono or '').strip()[:50])
+    return {'nombre': (nombre or direccion)[:80], 'direccion': direccion[:250], 'ubigeo': ubigeo,
+            'embarque': bool(embarque), 'llegada': bool(llegada), 'telefono': (telefono or '').strip()[:50]}
+
+
+def agregar_sede(agencia, nombre='', direccion='', ubigeo='', embarque=False, llegada=False, telefono=''):
+    from .models import SedeAgencia
+    return SedeAgencia.objects.create(agencia=agencia,
+                                      **_datos_sede(nombre, direccion, ubigeo, embarque, llegada, telefono))
+
+
+@transaction.atomic
+def editar_sede(sede, nombre='', direccion='', ubigeo='', embarque=False, llegada=False, telefono=''):
+    """v1.117.50: corrige la sede (nombre, dirección, ubigeo, uso, teléfono). Los despachos que aún no salen y la
+    usan toman la dirección y el ubigeo nuevos; los ya emitidos no cambian (su guía ya salió así)."""
+    for campo, valor in _datos_sede(nombre, direccion, ubigeo, embarque, llegada, telefono).items():
+        setattr(sede, campo, valor)
+    sede.save()
+    abiertos = Consolidado.objects.filter(estado__in=('ARMANDO', 'CONFIRMADO'))
+    n = abiertos.filter(sede_embarque=sede).update(embarque_direccion=sede.direccion, embarque_ubigeo=sede.ubigeo)
+    n += abiertos.filter(sede_llegada=sede).update(llegada_direccion=sede.direccion, llegada_ubigeo=sede.ubigeo)
+    return sede, n
 
 
 def sedes(embarque=None, llegada=None):

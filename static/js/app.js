@@ -323,18 +323,21 @@ document.querySelectorAll('input[data-sigue-fecha]').forEach((contable) => {
 });
 
 // Ubigeo en cascada: departamento → provincia → distrito (el valor guardado es el ubigeo del distrito)
+// v1.117.50: puede haber varios en la misma página (uno por formulario)
 (function () {
-  const dist = document.querySelector('select[data-ubigeo-nivel="distrito"]');
-  if (!dist) return;
-  const dep = document.querySelector('select[data-ubigeo-nivel="departamento"]');
-  const prov = document.querySelector('select[data-ubigeo-nivel="provincia"]');
-  const ayuda = dist.parentElement.querySelector('.form-text');
-  const actual = dist.dataset.valor || '';
+  const distritos_ = document.querySelectorAll('select[data-ubigeo-nivel="distrito"]');
+  if (!distritos_.length) return;
   const llenar = (sel, items, valor) => {
     sel.innerHTML = '<option value="">---------</option>' +
       items.map(([c, n]) => `<option value="${c}"${c === valor ? ' selected' : ''}>${n}</option>`).join('');
   };
-  fetch('/ubigeos.json').then((r) => r.json()).then((arbol) => {
+  fetch('/ubigeos.json').then((r) => r.json()).then((arbol) => distritos_.forEach((dist) => {
+    const caja = dist.closest('form') || document;
+    const dep = caja.querySelector('select[data-ubigeo-nivel="departamento"]');
+    const prov = caja.querySelector('select[data-ubigeo-nivel="provincia"]');
+    if (!dep || !prov) return;
+    const ayuda = dist.parentElement.querySelector('.form-text');
+    const actual = dist.dataset.valor || '';
     const deps = Object.fromEntries(arbol.map((d) => [d[0], d]));
     const provincias = () => (deps[dep.value] ? deps[dep.value][2] : []);
     const distritos = () => { const p = provincias().find((x) => x[0] === prov.value); return p ? p[2] : []; };
@@ -349,7 +352,7 @@ document.querySelectorAll('input[data-sigue-fecha]').forEach((contable) => {
     dep.addEventListener('change', () => { llenar(prov, provincias().map((p) => [p[0], p[1]]), ''); llenar(dist, [], ''); mostrar(); });
     prov.addEventListener('change', () => { llenar(dist, distritos(), ''); mostrar(); });
     dist.addEventListener('change', mostrar);
-  });
+  }));
 })();
 
 // Chat de la barra (como en Odoo): mensajes sin leer y últimas conversaciones; se actualiza cada minuto y al abrirlo
