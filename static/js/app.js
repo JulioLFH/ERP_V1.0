@@ -359,15 +359,21 @@ document.querySelectorAll('input[data-sigue-fecha]').forEach((contable) => {
     prov.addEventListener('change', () => { llenar(dist, distritos(), ''); mostrar(); });
     dist.addEventListener('change', mostrar);
     if (codigo) {
+      // v1.117.52: el ubigeo tiene 6 números; con 5 (15033) es el código postal y no se deja guardar
+      const revisar = () => {
+        const v = codigo.value;
+        codigo.setCustomValidity(!v || (v.length === 6 && dist.value === v) ? ''
+          : v.length === 5 ? `${v} es el código postal: el ubigeo tiene 6 números (La Victoria es 150115)`
+            : v.length === 6 ? 'Ese ubigeo no existe' : 'El ubigeo tiene 6 números (La Victoria es 150115)');
+      };
       codigo.addEventListener('input', () => {
         const v = codigo.value.replace(/\D/g, '').slice(0, 6);
         if (v !== codigo.value) codigo.value = v;
-        codigo.setCustomValidity('');
-        if (v.length === 6) {
-          elegir(v);
-          if (dist.value !== v) codigo.setCustomValidity('Ese ubigeo no existe');
-        }
+        if (v.length === 6) elegir(v);
+        revisar();
       });
+      [dep, prov, dist].forEach((s) => s.addEventListener('change', revisar));
+      revisar();
     }
   }));
 })();

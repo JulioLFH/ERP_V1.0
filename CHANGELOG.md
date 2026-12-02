@@ -3,6 +3,10 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.52 — 02/12/2026 · Operador logístico: el ubigeo escrito se guarda
+- **Agencias de envío:** lo escrito en la casilla **Ubigeo** manda sobre las listas (antes, si el código no estaba completo, se guardaba el distrito de la lista sin avisar).
+- Si se escriben 5 números (por ejemplo **15033**, que es el **código postal** de La Victoria) no deja guardar y avisa que el ubigeo tiene 6 números (La Victoria es **150115**). La casilla vacía muestra «6 números» en vez de un código de ejemplo que parecía ya escrito.
+
 ## v1.117.51 — 02/12/2026 · Operador logístico: casilla Ubigeo en las agencias de envío
 - **Agencias de envío:** al registrar o editar la agencia y al agregar o editar una sede hay una casilla **Ubigeo** para escribir el código de 6 dígitos (por ejemplo 150115 para La Victoria): se eligen solas las listas de departamento, provincia y distrito. Al elegir en las listas, la casilla muestra el código.
 

@@ -1306,9 +1306,12 @@ def _ubigeo_valido(ubigeo, opcional=False):
     ubigeo = (ubigeo or '').strip()
     if opcional and not ubigeo:
         return ''
+    if ubigeo.isdigit() and len(ubigeo) == 5:  # v1.117.52: 15033 es el código postal, no el ubigeo
+        raise ErrorOperador(f'«{ubigeo}» es un código postal: el ubigeo tiene 6 números '
+                            f'(La Victoria es 150115). Elija departamento, provincia y distrito y se completa solo.')
     if not (len(ubigeo) == 6 and ubigeo.isdigit()) or ubigeo not in tabla_ubigeo.tabla():
-        raise ErrorOperador(f'El ubigeo «{ubigeo}» no es válido: elija departamento, provincia y distrito '
-                            f'(La Victoria es 150115).')
+        raise ErrorOperador(f'El ubigeo «{ubigeo}» no es válido: tiene 6 números; elija departamento, provincia y '
+                            f'distrito y se completa solo (La Victoria es 150115).')
     return ubigeo
 
 

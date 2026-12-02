@@ -154,6 +154,16 @@ class EditarAgenciaTest(Base):
         iquitos = agencia.sedes.get(nombre='Iquitos')
         self.assertEqual((iquitos.ubigeo, iquitos.provincia), ('160101', 'MAYNAS'))
         self.assertContains(self.client.get(url, {'editar_sede': iquitos.pk}), 'data-ubigeo-codigo')
+        # v1.117.52: la casilla manda sobre la lista, y el código postal (5 números) no se guarda en silencio
+        self.client.post(url, {'accion': 'editar_sede', 'fila': iquitos.pk, 'direccion': 'Jr. Lima 1',
+                               'ubigeo_codigo': '160112', 'ubigeo': '160101', 'llegada': '1'})
+        iquitos.refresh_from_db()
+        self.assertEqual(iquitos.ubigeo, '160112')
+        r = self.client.post(url, {'accion': 'editar_sede', 'fila': iquitos.pk, 'direccion': 'Jr. Lima 1',
+                                   'ubigeo_codigo': '15033', 'ubigeo': '160112', 'llegada': '1'}, follow=True)
+        self.assertContains(r, 'es un código postal')
+        iquitos.refresh_from_db()
+        self.assertEqual(iquitos.ubigeo, '160112')
 
 
 class PorProvinciaTest(Base):

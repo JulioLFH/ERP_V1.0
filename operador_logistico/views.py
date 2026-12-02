@@ -722,7 +722,8 @@ def agencias(request):
         if not planificar:
             raise PermissionDenied
         P = request.POST.copy()
-        P['ubigeo'] = P.get('ubigeo') or (P.get('ubigeo_codigo') or '').strip()  # v1.117.51: la casilla Ubigeo
+        # v1.117.52: lo escrito en la casilla Ubigeo manda sobre las listas (antes ganaba la lista y se perdía)
+        P['ubigeo'] = (P.get('ubigeo_codigo') or '').strip() or P.get('ubigeo') or ''
         accion = P.get('accion')
         volver = url
         try:
