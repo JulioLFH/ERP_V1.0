@@ -148,6 +148,12 @@ class EditarAgenciaTest(Base):
                                    'nombre': 'JF', 'direccion': 'Av. Grau 10', 'ubigeo': '150115', 'telefono': ''})
         agencia.tercero.refresh_from_db()
         self.assertEqual((agencia.tercero.nombre, agencia.tercero.ubigeo), ('Courier Prueba SAC', '150115'))
+        # v1.117.51: basta escribir el código en la casilla Ubigeo
+        self.client.post(url, {'accion': 'sede', 'agencia': agencia.pk, 'nombre': 'Iquitos', 'direccion': 'Jr. Lima 1',
+                               'ubigeo_codigo': ' 160101 ', 'llegada': '1'})
+        iquitos = agencia.sedes.get(nombre='Iquitos')
+        self.assertEqual((iquitos.ubigeo, iquitos.provincia), ('160101', 'MAYNAS'))
+        self.assertContains(self.client.get(url, {'editar_sede': iquitos.pk}), 'data-ubigeo-codigo')
 
 
 class PorProvinciaTest(Base):

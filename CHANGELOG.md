@@ -3,6 +3,9 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.51 — 02/12/2026 · Operador logístico: casilla Ubigeo en las agencias de envío
+- **Agencias de envío:** al registrar o editar la agencia y al agregar o editar una sede hay una casilla **Ubigeo** para escribir el código de 6 dígitos (por ejemplo 150115 para La Victoria): se eligen solas las listas de departamento, provincia y distrito. Al elegir en las listas, la casilla muestra el código.
+
 ## v1.117.50 — 02/12/2026 · Operador logístico: editar agencias de envío y sus sedes
 - **Agencias de envío:** cada agencia y cada sede tienen su botón **Editar** (lápiz). La agencia corrige su nombre comercial, razón social, teléfono, dirección fiscal y **ubigeo** (el RUC no cambia). La sede corrige su nombre, dirección, **ubigeo** (departamento, provincia y distrito), uso y teléfono.
 - Al corregir una sede, los despachos que aún no salen y la usan toman la nueva dirección y ubigeo; los ya emitidos no cambian.

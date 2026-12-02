@@ -721,7 +721,8 @@ def agencias(request):
     if request.method == 'POST':
         if not planificar:
             raise PermissionDenied
-        P = request.POST
+        P = request.POST.copy()
+        P['ubigeo'] = P.get('ubigeo') or (P.get('ubigeo_codigo') or '').strip()  # v1.117.51: la casilla Ubigeo
         accion = P.get('accion')
         volver = url
         try:

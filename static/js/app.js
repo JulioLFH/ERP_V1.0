@@ -341,17 +341,34 @@ document.querySelectorAll('input[data-sigue-fecha]').forEach((contable) => {
     const deps = Object.fromEntries(arbol.map((d) => [d[0], d]));
     const provincias = () => (deps[dep.value] ? deps[dep.value][2] : []);
     const distritos = () => { const p = provincias().find((x) => x[0] === prov.value); return p ? p[2] : []; };
+    // v1.117.51: casilla «Ubigeo» opcional (data-ubigeo-codigo): se escribe el código y se eligen solas las listas
+    const codigo = caja.querySelector('input[data-ubigeo-codigo]');
     const mostrar = () => {
       const d = distritos().find((x) => x[0] === dist.value);
       if (ayuda) ayuda.textContent = d ? `Ubigeo ${d[0]}` : 'Elija departamento, provincia y distrito: el ubigeo se completa solo';
+      if (codigo && document.activeElement !== codigo) codigo.value = d ? d[0] : '';
     };
-    llenar(dep, arbol.map((d) => [d[0], d[1]]), actual.slice(0, 2));
-    llenar(prov, provincias().map((p) => [p[0], p[1]]), actual.slice(0, 4));
-    llenar(dist, distritos(), actual);
-    mostrar();
+    const elegir = (valor) => {
+      llenar(dep, arbol.map((d) => [d[0], d[1]]), valor.slice(0, 2));
+      llenar(prov, provincias().map((p) => [p[0], p[1]]), valor.slice(0, 4));
+      llenar(dist, distritos(), valor);
+      mostrar();
+    };
+    elegir(actual);
     dep.addEventListener('change', () => { llenar(prov, provincias().map((p) => [p[0], p[1]]), ''); llenar(dist, [], ''); mostrar(); });
     prov.addEventListener('change', () => { llenar(dist, distritos(), ''); mostrar(); });
     dist.addEventListener('change', mostrar);
+    if (codigo) {
+      codigo.addEventListener('input', () => {
+        const v = codigo.value.replace(/\D/g, '').slice(0, 6);
+        if (v !== codigo.value) codigo.value = v;
+        codigo.setCustomValidity('');
+        if (v.length === 6) {
+          elegir(v);
+          if (dist.value !== v) codigo.setCustomValidity('Ese ubigeo no existe');
+        }
+      });
+    }
   }));
 })();
 
