@@ -3,6 +3,11 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.44 — 01/12/2026 · Logística: quién paga el flete en la guía de remisión transportista
+- **Guía transportista (31):** nuevo campo **«Quién paga el flete»** con los valores de SUNAT: Remitente (por defecto), Subcontratador o Tercero. Si paga un tercero se elige quién (con RUC o DNI). Se ve en el detalle y en la impresión de la guía.
+- **Envío directo a SUNAT:** el XML lleva el indicador en `cac:Shipment/cbc:SpecialInstructions` (`SUNAT_Envio_IndicadorPagadorFlete_Remitente`, `_Subcontratador` o `_Tercero`, Anexo 28 de la R.S. 123-2022/SUNAT), con lo que deja de salir la observación **4388**.
+- Los datos del tercero pagador aún no van en el XML ni en el envío por el PSE: falta confirmar en la documentación de SUNAT y de Nubefact dónde van.
+
 ## v1.117.43 — 01/12/2026 · Operador logístico: corrige el error al asignar el operador en la solicitud
 - **Solicitud:** al asignar el operador y la fecha del recojo salía «Ocurrió un error inesperado» (500) en las empresas con base PostgreSQL. Lo mismo podía pasar al escanear una guía o al quitar una guía escaneada por error. Ahora se bloquea solo la solicitud o la guía que se está cambiando.
 

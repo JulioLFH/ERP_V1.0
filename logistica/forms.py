@@ -19,7 +19,7 @@ class GuiaBaseForm(BootstrapMixin, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         terceros = Tercero.objects.filter(activo=True)
-        for campo in ('destinatario', 'remitente', 'transportista'):
+        for campo in ('destinatario', 'remitente', 'transportista', 'pagador'):
             if campo in self.fields:
                 self.fields[campo].queryset = terceros.filter(tipo_doc='6') if campo == 'transportista' else terceros
                 remoto(self.fields[campo], 'terceros')
@@ -130,7 +130,7 @@ class GuiaTransportistaForm(GuiaBaseForm):
 
     class Meta:
         model = GuiaRemision
-        fields = ['serie', 'remitente'] + CAMPOS_COMUNES
+        fields = ['serie', 'remitente', 'pagador_flete', 'pagador'] + CAMPOS_COMUNES
         widgets = {'observaciones': forms.Textarea(attrs={'rows': 2})}
         labels = {'doc_relacionado': 'Guía del remitente / doc. relacionado'}
 
@@ -138,6 +138,20 @@ class GuiaTransportistaForm(GuiaBaseForm):
         super().__init__(*args, **kwargs)
         for campo in ('remitente', 'vehiculo', 'conductor'):
             self.fields[campo].required = True
+        self.fields['pagador_flete'].required = False  # vacío = Remitente (SUNAT lo exige siempre)
+
+    def clean(self):
+        data = super().clean()
+        data['pagador_flete'] = data.get('pagador_flete') or 'REMITENTE'
+        if data['pagador_flete'] == 'TERCERO':  # SUNAT 4401/4402: documento y nombre de quien paga
+            p = data.get('pagador')
+            if not p:
+                self.add_error('pagador', 'Indique el tercero que paga el flete.')
+            elif p.tipo_doc not in ('6', '1') or not (p.numero_doc or '').strip():
+                self.add_error('pagador', 'El tercero que paga el flete debe tener RUC o DNI.')
+        else:
+            data['pagador'] = None
+        return data
 
 
 class GuiaItemForm(BootstrapMixin, forms.ModelForm):

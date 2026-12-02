@@ -108,6 +108,23 @@ class NuevasFuncionesTest(TestCase):
         payload = sunat.payload_guia(guia)
         self.assertEqual(payload['tipo_de_comprobante'], 8)
         self.assertEqual(payload['documento_relacionado'][0]['serie'], 'T001')
+        self.assertEqual((guia.pagador_flete, guia.pagador), ('REMITENTE', None))  # sin elegir: el remitente
+        # v1.117.44: si paga un tercero, se pide quién; con otro pagador se limpia el tercero
+        data.update(numero_bultos='4', pagador_flete='TERCERO', pagador='')
+        r = self.client.post(reverse('logistica:nueva') + '?tipo=31', data)
+        self.assertContains(r, 'Indique el tercero que paga el flete.')
+        prov = Tercero.objects.filter(tipo_doc='6').exclude(pk__in=[cli[0].pk, cli[1].pk]).first()
+        data['pagador'] = prov.pk
+        self.assertEqual(self.client.post(reverse('logistica:nueva') + '?tipo=31', data).status_code, 302)
+        guia = GuiaRemision.objects.latest('id')
+        self.assertEqual((guia.pagador_flete, guia.pagador), ('TERCERO', prov))
+        r = self.client.get(reverse('logistica:detalle', args=[guia.pk]))
+        self.assertContains(r, 'Paga el flete')
+        self.assertContains(r, prov.nombre)
+        self.assertContains(self.client.get(reverse('logistica:imprimir', args=[guia.pk])), 'Paga el flete')
+        data.update(pagador_flete='SUBCONTRATADOR')
+        self.client.post(reverse('logistica:nueva') + '?tipo=31', data)
+        self.assertEqual(GuiaRemision.objects.latest('id').pagador, None)
 
     def test_guia_desde_venta_no_duplica_stock(self):
         venta = Venta.objects.filter(tipo_comprobante='01').last()

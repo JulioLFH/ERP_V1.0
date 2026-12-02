@@ -26,6 +26,7 @@
   <table class="table table-sm table-borderless mb-0">
     {% if g.remitente %}<tr><td class="text-muted" style="width:22%">Remitente</td><td>{{ g.remitente.nombre }} — {{ g.remitente.get_tipo_doc_display }} {{ g.remitente.numero_doc }}</td></tr>{% endif %}
     <tr><td class="text-muted" style="width:22%">Destinatario</td><td>{{ g.destinatario.nombre }} — {{ g.destinatario.get_tipo_doc_display }} {{ g.destinatario.numero_doc }}</td></tr>
+    {% if g.tipo == '31' %}<tr><td class="text-muted">Paga el flete</td><td>{{ g.get_pagador_flete_display }}{% if g.pagador %} — {{ g.pagador.nombre }} — {{ g.pagador.get_tipo_doc_display }} {{ g.pagador.numero_doc }}{% endif %}</td></tr>{% endif %}
     <tr><td class="text-muted">Punto de partida</td><td>{{ g.partida_direccion }} (Ubigeo {{ g.partida_ubigeo }})</td></tr>
     <tr><td class="text-muted">Punto de llegada</td><td>{{ g.llegada_direccion }} (Ubigeo {{ g.llegada_ubigeo }})</td></tr>
   </table>

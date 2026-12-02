@@ -183,6 +183,24 @@ class XMLGuiaTest(Base):
         self.assertEqual(a.findtext(f".//{q('cac', 'DespatchParty')}//{q('cbc', 'RegistrationName')}"),
                          'CLIENTE V151 SAC')
         self.assertIsNone(a.find(f".//{q('cbc', 'HandlingCode')}"))
+        # v1.117.44: indicador de pagador del flete (SUNAT 4388), por defecto el remitente; firmado y válido
+        envio = a.find(q('cac', 'Shipment'))
+        self.assertEqual(envio.findtext(q('cbc', 'SpecialInstructions')), 'SUNAT_Envio_IndicadorPagadorFlete_Remitente')
+        hijos = [etree.QName(h).localname for h in envio]
+        self.assertLess(hijos.index('GrossWeightMeasure'), hijos.index('SpecialInstructions'))
+        self.assertLess(hijos.index('SpecialInstructions'), hijos.index('ShipmentStage'))
+        firmado, _ = sunat_directo.firmar(sunat_gre.xml_guia(t))
+        XMLVerifier().verify(firmado, x509_cert=sunat_directo._pem(self.cfg)[1])
+        t.pagador_flete, t.pagador = 'TERCERO', self.cliente
+        t.save()
+        a = sunat_gre.xml_guia(t)
+        self.assertEqual(a.findtext(f"{q('cac', 'Shipment')}/{q('cbc', 'SpecialInstructions')}"),
+                         'SUNAT_Envio_IndicadorPagadorFlete_Tercero')
+        t.pagador = None
+        t.save()
+        self.assertIn('Indique el tercero que paga el flete (RUC o DNI y razón social).', sunat_gre.validar(t))
+        # la guía remitente no lleva el indicador (es del transportista)
+        self.assertIsNone(sunat_gre.xml_guia(g).find(f".//{q('cbc', 'SpecialInstructions')}"))
         # remitente con transporte público: empresa de transporte, sin vehículo ni conductor
         transporte = Tercero.objects.create(numero_doc='20512345678', nombre='TRANSPORTES SAC', tipo='PROVEEDOR',
                                             tipo_doc='6', registro_mtc='MTC-999')

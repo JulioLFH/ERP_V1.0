@@ -37,6 +37,9 @@ DESPATCH = 'urn:oasis:names:specification:ubl:schema:xsd:DespatchAdvice-2'
 # catálogo 61: documentos relacionados al transporte
 DOCUMENTOS = {'01': 'Factura', '03': 'Boleta de Venta', '09': 'Guía de Remisión Remitente',
               '31': 'Guía de Remisión Transportista', '04': 'Liquidación de Compra', '12': 'Ticket'}
+INDICADOR_PAGADOR = {'REMITENTE': 'SUNAT_Envio_IndicadorPagadorFlete_Remitente',
+                     'SUBCONTRATADOR': 'SUNAT_Envio_IndicadorPagadorFlete_Subcontratador',
+                     'TERCERO': 'SUNAT_Envio_IndicadorPagadorFlete_Tercero'}
 CATALOGO06 = {'schemeName': 'Documento de Identidad', 'schemeAgencyName': 'PE:SUNAT',
               'schemeURI': 'urn:pe:gob:sunat:cpe:see:gem:catalogos:catalogo06'}
 
@@ -135,6 +138,8 @@ def xml_guia(guia):
     _e(envio, 'cbc:GrossWeightMeasure', f'{guia.peso_bruto:.3f}', unitCode=guia.unidad_peso)
     if remitente and guia.numero_bultos:
         _e(envio, 'cbc:TotalTransportHandlingUnitQuantity', guia.numero_bultos)
+    if not remitente:  # SUNAT 4388: indicador de pagador del flete (Anexo 28, R.S. 123-2022/SUNAT, campo 29)
+        _e(envio, 'cbc:SpecialInstructions', INDICADOR_PAGADOR[guia.pagador_flete or 'REMITENTE'])
     etapa = _e(envio, 'cac:ShipmentStage')
     if remitente:
         _e(etapa, 'cbc:TransportModeCode', guia.modalidad, listName='Modalidad de traslado',

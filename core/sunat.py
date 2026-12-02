@@ -401,6 +401,8 @@ def validar_guia(guia):
         errores.append('En transporte público indique la empresa de transporte.')
     if guia.tipo == '31' and not guia.remitente:
         errores.append('La guía transportista requiere el remitente.')
+    if guia.tipo == '31' and guia.pagador_flete == 'TERCERO' and not guia.pagador:
+        errores.append('Indique el tercero que paga el flete (RUC o DNI y razón social).')
     if not guia.items.exists():
         errores.append('La guía no tiene bienes.')
     return errores

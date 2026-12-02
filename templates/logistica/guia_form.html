@@ -20,7 +20,7 @@
     </div>
     <div class="col-lg-6">
       <div class="card h-100"><div class="card-header"><i class="bi bi-people"></i> {% if tipo == '31' %}Remitente y destinatario{% else %}Destinatario y documentos{% endif %}</div><div class="card-body"><div class="row g-3">
-        {% for field in form|campos:"remitente,destinatario,venta,compra,doc_relacionado" %}
+        {% for field in form|campos:"remitente,destinatario,pagador_flete,pagador,venta,compra,doc_relacionado" %}
           <div class="col-md-6">{% include 'core/_campo.html' %}</div>
         {% endfor %}
       </div></div></div>

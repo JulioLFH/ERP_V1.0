@@ -32,6 +32,7 @@
     <div class="card mb-3"><div class="card-body"><div class="row g-3 small">
       {% if g.remitente %}<div class="col-md-6"><div class="text-muted">Remitente</div><b>{{ g.remitente.nombre }}</b><br>{{ g.remitente.get_tipo_doc_display }} {{ g.remitente.numero_doc }}</div>{% endif %}
       <div class="col-md-6"><div class="text-muted">Destinatario</div><b>{{ g.destinatario.nombre }}</b><br>{{ g.destinatario.get_tipo_doc_display }} {{ g.destinatario.numero_doc }}</div>
+      {% if g.tipo == '31' %}<div class="col-md-6"><div class="text-muted">Paga el flete</div><b>{{ g.get_pagador_flete_display }}</b>{% if g.pagador %}<br>{{ g.pagador.nombre }} — {{ g.pagador.get_tipo_doc_display }} {{ g.pagador.numero_doc }}{% endif %}</div>{% endif %}
       <div class="col-md-6"><div class="text-muted">Punto de partida</div>{{ g.partida_direccion }}<br><span class="text-muted">Ubigeo {{ g.partida_ubigeo }}</span></div>
       <div class="col-md-6"><div class="text-muted">Punto de llegada</div>{{ g.llegada_direccion }}<br><span class="text-muted">Ubigeo {{ g.llegada_ubigeo }}</span></div>
       <div class="col-md-3"><div class="text-muted">Emisión</div>{{ g.fecha_emision|date:'d/m/Y' }}</div>

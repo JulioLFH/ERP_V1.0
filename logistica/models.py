@@ -103,6 +103,13 @@ class GuiaRemision(ElectronicoMixin):
                                       help_text='Empresa de transporte (modalidad pública)')
     vehiculo = models.ForeignKey(Vehiculo, on_delete=models.PROTECT, null=True, blank=True, verbose_name='Vehículo')
     conductor = models.ForeignKey(Conductor, on_delete=models.PROTECT, null=True, blank=True)
+    # guía transportista (SUNAT, observación 4388): indicador de pagador del flete; si es un tercero, quién paga
+    PAGADORES_FLETE = [('REMITENTE', 'Remitente'), ('SUBCONTRATADOR', 'Subcontratador'), ('TERCERO', 'Tercero')]
+    pagador_flete = models.CharField('Quién paga el flete', max_length=14, choices=PAGADORES_FLETE,
+                                     default='REMITENTE', help_text='Solo guía transportista')
+    pagador = models.ForeignKey(Tercero, on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+                                verbose_name='Tercero que paga el flete',
+                                help_text='Solo si paga un tercero: su RUC (o DNI) y razón social')
 
     partida_ubigeo = models.CharField('Ubigeo partida', max_length=6)
     partida_direccion = models.CharField('Dirección de partida', max_length=250)
