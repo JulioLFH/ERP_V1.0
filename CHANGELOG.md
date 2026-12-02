@@ -3,6 +3,10 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.48 — 02/12/2026 · Operador logístico: el celular muestra las solicitudes del día con su estado
+- **Celular:** en «Mis solicitudes de recojo» salen todas las del día; lo que cambia es el estado. Las que faltan recoger dicen **En espera** (se tocan para escanear, como antes) y las que el operador ya recogió hoy (o las de su ruta de hoy) siguen en la lista como **Recepcionado**, con la hora y cuántas guías se recogieron (y cuántas quedaron sin escanear); ya no se pueden volver a abrir. Al día siguiente solo quedan las que siguen en espera.
+- **Mi ruta de hoy:** se sigue viendo después de cerrarla («1 de 1 recogidas» y dónde dejar la carga).
+
 ## v1.117.47 — 01/12/2026 · Sistema: se quita Render del código
 - Render ya no se usa: se elimina `render.yaml` (que podía volver a crear o desplegar el ERP en Render con cada publicación) y sus instrucciones del README, del ejemplo de variables y de la guía de PostgreSQL. El sistema ya no lee la variable de Render. Los ERP siguen igual: corren en el servidor propio con su base en PostgreSQL y se actualizan desde el panel.
 

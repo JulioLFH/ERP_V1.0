@@ -46,11 +46,17 @@
     var cont = $('solicitudes'); cont.innerHTML = '';
     if (!lista.length) {
       var p = document.createElement('p'); p.className = 'nota';
-      p.textContent = 'No tiene solicitudes de recojo pendientes.'; cont.appendChild(p);
+      p.textContent = 'No tiene solicitudes de recojo hoy.'; cont.appendChild(p);
     }
     lista.forEach(function (s) {
-      var b = document.createElement('button');
-      b.className = 'item'; b.type = 'button';
+      // v1.117.48: salen todas las del día; lo que cambia es el estado (En espera / Recepcionado)
+      var b = document.createElement(s.recepcionada ? 'div' : 'button');
+      b.className = 'item' + (s.recepcionada ? ' hecha' : '');
+      if (!s.recepcionada) b.type = 'button';
+      var e = document.createElement('span');
+      e.className = 'estado-sol ' + (s.recepcionada ? 'recepcionado' : 'espera');
+      e.textContent = s.recepcionada ? 'Recepcionado' + (s.hora ? ' · ' + s.hora : '') : 'En espera';
+      b.appendChild(e);
       var t = document.createElement('b'); t.className = 'sol';
       t.textContent = (s.parada ? s.parada + '. ' : '') + s.cliente; b.appendChild(t);
       var l1 = document.createElement('small');
@@ -59,11 +65,15 @@
       var l3 = document.createElement('small');
       l3.className = 'avance' + (s.recogidas ? '' : ' cero');
       l3.textContent = s.numero + ' · ' + textoAvance(s); b.appendChild(l3);
-      b.addEventListener('click', function () { elegirSolicitud(s); });
+      if (!s.recepcionada) b.addEventListener('click', function () { elegirSolicitud(s); });
       cont.appendChild(b);
     });
   }
   function textoAvance(s) {
+    if (s.recepcionada) {
+      var r = s.recogidas + (s.recogidas === 1 ? ' guía recogida' : ' guías recogidas');
+      return s.sin_escanear ? r + ' · ' + s.sin_escanear + ' sin escanear' : r;
+    }
     var t = s.recogidas ? s.recogidas + (s.recogidas === 1 ? ' guía escaneada' : ' guías escaneadas') : 'sin escanear';
     if (s.faltan) t += ' · faltan ' + s.faltan;
     return t;

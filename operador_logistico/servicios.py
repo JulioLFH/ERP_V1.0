@@ -1184,14 +1184,21 @@ def texto_avance(solicitud):
     return texto
 
 
-def solicitudes_por_recoger(usuario):
+def solicitudes_por_recoger(usuario, hoy=None):
     """v1.117.27: lo primero que ve el operador en el celular: las solicitudes de recojo por atender, en el orden de
-    su ruta (luego las de su nombre, las de otras rutas y las sueltas), cada una con sus guías."""
+    su ruta (luego las de su nombre, las de otras rutas y las sueltas), cada una con sus guías.
+    v1.117.48: también las que él recogió hoy (o las de su ruta de hoy), que siguen en la lista con el estado
+    «Recepcionado» en vez de desaparecer; las por recoger dicen «En espera»."""
     from django.db.models import Case, IntegerField, Value, When
 
     from . import rutas as rr
-    qs = SolicitudRecojo.objects.filter(estado='ASIGNADO', observaciones='') \
-        .filter(Q(operador=usuario) | Q(operador__isnull=True) | Q(ruta__operador=usuario)) \
+    hoy = hoy or timezone.localdate()
+    por_recoger = Q(estado='ASIGNADO', observaciones='') & (
+        Q(operador=usuario) | Q(operador__isnull=True) | Q(ruta__operador=usuario))
+    recogidas_hoy = Q(estado='ATENDIDO') & (
+        (Q(atendida_en__date=hoy) & (Q(operador=usuario) | Q(atendida_por=usuario) | Q(ruta__operador=usuario)))
+        | Q(ruta__operador=usuario, ruta__fecha=hoy))
+    qs = SolicitudRecojo.objects.filter(por_recoger | recogidas_hoy) \
         .select_related('cliente', 'ruta').annotate(mia=Case(
             When(ruta__operador=usuario, then=Value(0)), When(operador=usuario, then=Value(1)),
             When(ruta__isnull=False, then=Value(2)), default=Value(3), output_field=IntegerField())) \
@@ -1200,7 +1207,7 @@ def solicitudes_por_recoger(usuario):
     lista = []
     for sol in qs[:MAX_LISTA]:
         d = rr.detalle(sol, perfiles.get(sol.cliente_id))
-        a = avance_recojo(sol)
+        a = avance_recojo(sol) or recepcionada(sol)
         if sol.ruta_id is None:
             parada = ''
         elif sol.ruta.operador_id == getattr(usuario, 'pk', None):
@@ -1210,6 +1217,16 @@ def solicitudes_por_recoger(usuario):
         lista.append({**a, 'parada': parada, 'almacen': sol.almacen or '', 'distrito': d['distrito'] or '',
                       'contacto': sol.contacto or '', 'bultos': d['bultos']})
     return lista
+
+
+def recepcionada(solicitud):
+    """v1.117.48: para el celular, la solicitud ya recogida: cuántas guías se recogieron y a qué hora."""
+    faltan = len(faltan_recoger(solicitud))
+    total = solicitud.guias.count()
+    hora = timezone.localtime(solicitud.atendida_en).strftime('%H:%M') if solicitud.atendida_en else ''
+    return {'solicitud': solicitud.pk, 'numero': solicitud.numero, 'cliente': solicitud.cliente.nombre,
+            'total': total, 'recogidas': total - faltan, 'faltan': 0, 'guias': [], 'destinos': [],
+            'recepcionada': True, 'hora': hora, 'sin_escanear': faltan}
 
 
 def solicitud_en_recojo(usuario):

@@ -49,6 +49,10 @@ label{display:block;font-size:22px;font-weight:700;margin:8px 0}
 .ruta{margin-bottom:22px;border-bottom:3px solid var(--b);padding-bottom:8px}
 a.grande{text-decoration:none}
 .item.hecha{opacity:.55;cursor:default}
+.estado-sol{display:inline-block;font-size:17px;font-weight:800;border-radius:999px;padding:4px 12px;margin:0 0 8px}
+.estado-sol.espera{background:#fff4d6;color:#7a5200;border:2px solid #e0b040}
+.estado-sol.recepcionado{background:#e8f5ee;color:#1e7a50;border:2px solid #1e7a50}
+div.item.hecha{opacity:.8}
 .destino{font-size:24px;font-weight:800;background:#e8ecff;border:3px solid var(--c);border-radius:12px;padding:10px 14px;margin:0 0 16px}
 #confirmar:not(.oculto)~.cambiar-destino{display:none!important}
 .fila-guia{display:flex;align-items:center;justify-content:space-between;gap:12px;border:3px solid var(--b);border-radius:14px;padding:14px 16px;margin-bottom:12px;font-size:24px;font-weight:700}
@@ -78,7 +82,7 @@ label small{font-weight:500;font-size:17px;color:var(--m)}
     </div>{% endif %}
     <div id="aviso-inicio" class="resultado oculto"></div>
     <h1>Mis solicitudes de recojo</h1>
-    <p class="nota">Elija la solicitud del cliente donde está y escanee sus guías.</p>
+    <p class="nota">Las de hoy: elija la que está «En espera» donde está el cliente y escanee sus guías.</p>
     <div id="solicitudes"></div>
     <button class="grande sec" data-ir="p-tareas" type="button">Otras tareas<small>entrega en la agencia, llegada a destino, reparto y entrega</small></button>
     <div id="problemas"></div>

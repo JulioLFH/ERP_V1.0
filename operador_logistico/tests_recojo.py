@@ -201,6 +201,32 @@ class SolicitudElegidaTest(Base):
         self.assertEqual((j['items'], j['recojo']['recogidas']), ([], 1))
 
 
+    def test_las_del_dia_siguen_en_la_lista_con_su_estado(self):
+        """v1.117.48: la solicitud recogida no desaparece del celular: sigue el resto del día como «Recepcionado»."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+        otra = srv.crear_solicitud(self.cliente, 'MANUAL', unir=False)
+        self.cargar(self.sol, 531, 532)
+        srv.registrar_recojo(self.op, self.qr(531), solicitud=self.sol)
+        srv.terminar_recojo(self.op, self.sol)
+        lista = {s['numero']: s for s in srv.solicitudes_por_recoger(self.op)}
+        self.assertEqual(set(lista), {self.sol.numero, otra.numero})
+        r = lista[self.sol.numero]
+        self.assertTrue(r['recepcionada'])
+        self.assertEqual((r['recogidas'], r['sin_escanear'], r['faltan']), (1, 1, 0))
+        self.assertFalse(lista[otra.numero].get('recepcionada'))
+        # al día siguiente solo queda la que sigue en espera
+        manana = timezone.localdate() + timedelta(days=1)
+        self.assertEqual([s['numero'] for s in srv.solicitudes_por_recoger(self.op, manana)], [otra.numero])
+        # la que recogió otro operador no le sale
+        otro = self.usuario('op2', ['operador_logistico'], ['operador_logistico.operar'])
+        self.assertEqual([s['numero'] for s in srv.solicitudes_por_recoger(otro)], [otra.numero])
+        self.client.force_login(self.op)
+        j = self.client.get(reverse('operador_logistico:movil_pendientes'), {'paso': 'SOLICITUDES'}).json()
+        self.assertEqual(len(j['items']), 2)
+
+
 class AppCelularJSTest(Base):
     def test_ningun_texto_del_script_queda_cortado(self):
         """v1.117.22: un salto de línea dentro de un texto entre comillas rompía todo el script y la app quedaba sin

@@ -569,7 +569,11 @@ def enlace_google(ruta, detalles=None):
 
 
 def ruta_del_operador(usuario, fecha=None):
-    """La ruta de hoy del operador (en curso o armada y asignada a él) para el celular."""
+    """La ruta de hoy del operador (en curso o armada y asignada a él) para el celular. v1.117.48: si ya la cerró, la
+    sigue viendo el resto del día («3 de 3 recogidas» y dónde dejar la carga)."""
+    from django.db.models import Case, IntegerField, Value, When
     fecha = fecha or timezone.localdate()
-    return RutaRecojo.objects.filter(operador=usuario, fecha=fecha, estado__in=('EN_CURSO', 'ARMANDO')) \
-        .order_by('-estado', 'id').first()
+    return RutaRecojo.objects.filter(operador=usuario, fecha=fecha) \
+        .annotate(prioridad=Case(When(estado='EN_CURSO', then=Value(0)), When(estado='ARMANDO', then=Value(1)),
+                                 default=Value(2), output_field=IntegerField())) \
+        .order_by('prioridad', 'id').first()
