@@ -20,7 +20,7 @@
     <div class="col-12 d-flex flex-wrap gap-2">
       <button name="accion" value="validar" class="btn btn-outline-secondary"><i class="bi bi-check2-square"></i> Validar</button>
       <button name="accion" value="descargar" class="btn btn-outline-dark"><i class="bi bi-file-earmark-zip"></i> Generar y descargar el ZIP</button>
-      {% if puede_enviar and configurada %}<button name="accion" value="enviar" class="btn btn-primary" data-confirm="¿Enviar el archivo a SUNAT? Reemplaza la propuesta (o registra el ajuste) del periodo en el SIRE."><i class="bi bi-cloud-upload"></i> Enviar a SUNAT</button>{% elif not puede_enviar %}<span class="small text-muted align-self-center">Enviar a SUNAT exige el permiso de cerrar periodos contables.</span>{% endif %}
+      {% if puede_enviar and configurada %}<button data-texto-enviando="Consultando a SUNAT, espere…" name="accion" value="enviar" class="btn btn-primary" data-confirm="¿Enviar el archivo a SUNAT? Reemplaza la propuesta (o registra el ajuste) del periodo en el SIRE."><i class="bi bi-cloud-upload"></i> Enviar a SUNAT</button>{% elif not puede_enviar %}<span class="small text-muted align-self-center">Enviar a SUNAT exige el permiso de cerrar periodos contables.</span>{% endif %}
     </div>
   </form>
 </div></div>

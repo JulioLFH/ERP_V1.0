@@ -21,7 +21,7 @@
 </dl>
 {% if x.estado == 'SOLICITADO' %}
 <form method="post" class="mb-3">{% csrf_token %}<input type="hidden" name="accion" value="consultar">
-  <button class="btn btn-sm btn-primary"><i class="bi bi-arrow-repeat"></i> Consultar a SUNAT</button>
+  <button data-texto-enviando="Consultando a SUNAT, espere…" class="btn btn-sm btn-primary"><i class="bi bi-arrow-repeat"></i> Consultar a SUNAT</button>
 </form>
 {% endif %}
 {% if x.estado == 'DESCARGADO' and not x.constancia_en %}

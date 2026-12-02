@@ -17,7 +17,7 @@
 {% if p.estado == 'SOLICITADA' %}
 <form method="post" class="card card-body mb-3 row g-2 align-items-end flex-row" autocomplete="off">{% csrf_token %}
   <input type="hidden" name="accion" value="consultar">
-  <div class="col-md-4"><button class="btn btn-sm btn-primary"><i class="bi bi-arrow-repeat"></i> Consultar a SUNAT de nuevo</button></div>
+  <div class="col-md-4"><button data-texto-enviando="Consultando a SUNAT, espere…" class="btn btn-sm btn-primary"><i class="bi bi-arrow-repeat"></i> Consultar a SUNAT de nuevo</button></div>
 </form>
 {% endif %}
 {% if r %}
@@ -68,7 +68,7 @@
 <form method="post" class="card border-primary mb-3" autocomplete="off">{% csrf_token %}<input type="hidden" name="accion" value="aceptar">
   <div class="card-body row g-2 align-items-end">
     <div class="col-md-7 small"><b>Aceptar la propuesta en SUNAT.</b> Hágalo cuando el cruce esté conforme: SUNAT la toma como el registro preliminar del periodo. Si la propuesta tiene errores, corríjalos antes en el portal SIRE.</div>
-    <div class="col-md-2"><button class="btn btn-sm btn-outline-primary w-100" data-confirm="¿Aceptar en SUNAT la propuesta {{ p }}? Esta acción se registra en SUNAT."><i class="bi bi-check2-circle"></i> Aceptar</button></div>
+    <div class="col-md-2"><button data-texto-enviando="Consultando a SUNAT, espere…" class="btn btn-sm btn-outline-primary w-100" data-confirm="¿Aceptar en SUNAT la propuesta {{ p }}? Esta acción se registra en SUNAT."><i class="bi bi-check2-circle"></i> Aceptar</button></div>
   </div>
 </form>
 {% endif %}

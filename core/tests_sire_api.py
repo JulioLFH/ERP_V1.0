@@ -321,3 +321,60 @@ class VencimientoRegistrosTest(TestCase):
         self.client.force_login(User.objects.create_superuser('adm_venc', 'a@a.pe', 'Clave-segura-9'))
         r = self.client.get(reverse('sire_propuestas'))
         self.assertContains(r, '17/09/2026')
+
+
+class PausaTras429Test(TestCase):
+    """v1.117.46: tras un 429 el sistema no vuelve a consultar a SUNAT por 15 minutos (cada intento alarga el bloqueo)."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        from core.models import Empresa
+        cache.clear()
+        self.addCleanup(cache.clear)
+        Empresa.objects.create(ruc='20100000001', razon_social='EMPRESA SAC')
+
+    def test_no_consulta_de_nuevo_hasta_la_hora_indicada(self):
+        import io
+        import time
+        import urllib.error
+        from unittest.mock import patch
+
+        from core import sire_api
+        error = urllib.error.HTTPError('u', 429, 'Too Many Requests', {}, io.BytesIO(b'<html></html>'))
+        with patch('urllib.request.urlopen', side_effect=error) as urlopen:
+            with self.assertRaises(sire_api.ErrorSIRE) as ctx:
+                sire_api._http('GET', 'https://api-sire.sunat.gob.pe/x')
+            self.assertEqual(str(ctx.exception), sire_api.DEMASIADAS_CONSULTAS)
+            for _ in range(3):  # los clics siguientes no llegan a SUNAT
+                with self.assertRaises(sire_api.ErrorSIRE) as ctx:
+                    sire_api._http('GET', 'https://api-sire.sunat.gob.pe/x')
+                self.assertIn('no le volverá a consultar hasta las', str(ctx.exception))
+                self.assertIn('(en 15 min)', str(ctx.exception))
+            with self.assertRaises(sire_api.ErrorSIRE):
+                sire_api._http_crudo('POST', 'https://api-sire.sunat.gob.pe/subir', b'', {})
+            self.assertEqual(urlopen.call_count, 1)
+        # pasados los 15 minutos vuelve a consultar
+        with patch('time.time', return_value=time.time() + sire_api.PAUSA_429 + 1),                 patch('urllib.request.urlopen') as urlopen:
+            urlopen.return_value.__enter__.return_value.read.return_value = b'{"numTicket": "1"}'
+            self.assertEqual(sire_api._http('GET', 'https://api-sire.sunat.gob.pe/x'), {'numTicket': '1'})
+
+    def test_el_aviso_sale_en_la_pantalla(self):
+        import io
+        import urllib.error
+        from unittest.mock import patch
+
+        from django.contrib.auth.models import User
+        from core import sire_api
+        from core.cifrado import cifrar
+        from core.models import Empresa
+        Empresa.objects.filter(ruc='20100000001').update(sire_client_id='id', sire_client_secret='sec',
+                                                         sire_usuario_sol='USU', sire_clave_sol=cifrar('clave'))
+        self.client.force_login(User.objects.create_superuser('admin429', 'a@a.pe', 'x'))
+        error = urllib.error.HTTPError('u', 429, 'Too Many Requests', {}, io.BytesIO(b''))
+        with patch('core.sire_api._token', return_value='t'), patch('urllib.request.urlopen', side_effect=error) as u:
+            r = self.client.post(reverse('sire_propuestas'), {'libro': 'RCE', 'periodo': '2026-10'}, follow=True)
+            self.assertContains(r, '429: demasiadas solicitudes')
+            r = self.client.post(reverse('sire_propuestas'), {'libro': 'RCE', 'periodo': '2026-10'}, follow=True)
+            self.assertContains(r, 'no le volverá a consultar hasta las')
+            self.assertEqual(u.call_count, 1)
+        self.assertContains(r, 'data-texto-enviando="Consultando a SUNAT, espere…"')

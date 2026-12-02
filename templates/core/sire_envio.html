@@ -20,7 +20,7 @@
 </dl>
 {% if e.estado == 'ENVIADO' %}
 <form method="post" class="mb-3">{% csrf_token %}<input type="hidden" name="accion" value="consultar">
-  <button class="btn btn-sm btn-primary"><i class="bi bi-arrow-repeat"></i> Consultar el ticket a SUNAT</button>
+  <button data-texto-enviando="Consultando a SUNAT, espere…" class="btn btn-sm btn-primary"><i class="bi bi-arrow-repeat"></i> Consultar el ticket a SUNAT</button>
 </form>
 {% endif %}
 {% if e.inconsistencias %}<div class="card border-warning mb-3"><div class="card-header text-warning-emphasis">Inconsistencias que informa SUNAT ({{ e.inconsistencias|length }})</div>
@@ -30,7 +30,7 @@
 <form method="post" class="card border-primary mb-3" autocomplete="off">{% csrf_token %}<input type="hidden" name="accion" value="registrar">
   <div class="card-body row g-2 align-items-end">
     <div class="col-md-8 small"><b>Registrar el preliminar en SUNAT.</b> Cuando SUNAT terminó de cargar el archivo{% if e.inconsistencias %} y revisó las inconsistencias{% endif %}, regístrelo como preliminar {% if e.es_ajuste %}de los ajustes posteriores{% else %}del registro{% endif %} del periodo; la generación final se completa en el portal SIRE.</div>
-    <div class="col-md-3"><button class="btn btn-sm btn-outline-primary w-100" data-confirm="¿Registrar en SUNAT el preliminar de {{ e }}?"><i class="bi bi-check2-circle"></i> Registrar preliminar</button></div>
+    <div class="col-md-3"><button data-texto-enviando="Consultando a SUNAT, espere…" class="btn btn-sm btn-outline-primary w-100" data-confirm="¿Registrar en SUNAT el preliminar de {{ e }}?"><i class="bi bi-check2-circle"></i> Registrar preliminar</button></div>
   </div>
 </form>
 {% elif not registra and not e.registrado_en %}<div class="alert alert-info small py-2">Complete los ajustes posteriores en el portal SIRE: SUNAT los genera allí después de la carga.</div>{% endif %}{% endif %}

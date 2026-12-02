@@ -783,6 +783,7 @@ document.querySelectorAll('input[data-ver-numero]').forEach((inp) => {
     clearTimeout(timer);
     clearInterval(vigia);
     aviso.hidden = true;
+    document.querySelectorAll('form[data-enviado]').forEach((f) => f.removeAttribute('data-enviado'));
     document.querySelectorAll('[data-enviando]').forEach((b) => {
       b.disabled = false;
       b.removeAttribute('data-enviando');
@@ -807,14 +808,18 @@ document.querySelectorAll('input[data-ver-numero]').forEach((inp) => {
     const consulta = f.method.toLowerCase() === 'get' ? new URLSearchParams(new FormData(f)).toString() : '';
     if (esDescarga(accion) || esDescarga('?' + consulta)) return;
     const post = f.method.toLowerCase() === 'post';
-    mostrar(post ? 'Procesando…' : 'Cargando…');
+    // v1.117.46: un segundo envío del mismo formulario (doble clic, Enter repetido) se descarta mientras carga
+    if (post && f.dataset.enviado) { e.preventDefault(); return; }
+    if (post) f.dataset.enviado = '1';
+    const enviando = (boton && boton.dataset.textoEnviando) || f.dataset.textoEnviando || 'Procesando…';
+    mostrar(post ? enviando : 'Cargando…');
     if (post && boton) {
       // se deshabilita después de enviar (si se deshabilita antes, su name/value no viaja en el formulario)
       setTimeout(() => {
         boton.dataset.textoOriginal = boton.innerHTML;
         boton.setAttribute('data-enviando', '1');
         boton.disabled = true;
-        boton.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Procesando…';
+        boton.innerHTML = '<span class="spinner-border spinner-border-sm"></span> ' + enviando;
       }, 0);
     }
   });

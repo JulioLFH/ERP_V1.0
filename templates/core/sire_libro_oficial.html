@@ -16,7 +16,7 @@
     {% csrf_token %}
     <div class="col-md-3">{% with field=form.libro %}{% include 'core/_campo.html' %}{% endwith %}</div>
     <div class="col-md-2">{% with field=form.periodo %}{% include 'core/_campo.html' %}{% endwith %}</div>
-    <div class="col-md-4"><button class="btn btn-primary" {% if not configurada %}disabled{% endif %}><i class="bi bi-cloud-download"></i> Descargar de SUNAT</button></div>
+    <div class="col-md-4"><button data-texto-enviando="Consultando a SUNAT, espere…" class="btn btn-primary" {% if not configurada %}disabled{% endif %}><i class="bi bi-cloud-download"></i> Descargar de SUNAT</button></div>
   </form>
 </div></div>
 <div class="card"><div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0">

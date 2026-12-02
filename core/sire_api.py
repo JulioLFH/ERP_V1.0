@@ -22,6 +22,7 @@ para corregirlos en Ajustes › Credenciales SUNAT y SIRE (el módulo SUNAT no p
 """
 import json
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -93,7 +94,32 @@ SIN_PERMISO_SIRE = ('SUNAT aceptó el usuario y la clave SOL, pero no da acceso 
                     'Credenciales SUNAT y SIRE el client_id y el client_secret del SIRE.')
 
 
+PAUSA_429 = 15 * 60  # v1.117.46: tras un 429, segundos sin volver a consultar a SUNAT (cada intento alarga el bloqueo)
+
+
+def _clave_pausa():
+    e = Empresa.actual()
+    return f'sire-pausa-{e.ruc}'
+
+
+def _en_pausa():
+    """Si SUNAT respondió 429 hace poco, el error que explica hasta qué hora esperar (sin consultarle de nuevo)."""
+    hasta = cache.get(_clave_pausa())
+    if not hasta:
+        return ''
+    from datetime import datetime
+    from django.utils import timezone
+    minutos = max(1, -(-int(hasta - time.time()) // 60))
+    hora = datetime.fromtimestamp(hasta, tz=timezone.get_current_timezone())
+    return (f'SUNAT está limitando las consultas de esta cuenta al SIRE (429). Para no alargar el bloqueo, el sistema '
+            f'no le volverá a consultar hasta las {hora:%H:%M} (en {minutos} min). Mientras tanto puede subir el '
+            f'archivo descargado del portal SIRE.')
+
+
 def _http(metodo, url, datos=None, cabeceras=None, binario=False):
+    pausa = _en_pausa()
+    if pausa:
+        raise ErrorSIRE(pausa)
     req = urllib.request.Request(url, data=datos, method=metodo,
                                  headers={'User-Agent': 'Ceiba-ERP', 'Accept': 'application/json', **(cabeceras or {})})
     try:
@@ -106,6 +132,8 @@ def _http(metodo, url, datos=None, cabeceras=None, binario=False):
                                   'SIRE). Revise la clave SOL en Ajustes › Credenciales SUNAT y SIRE.')
             error.respuesta = f'{exc.code}: {_mensaje(detalle) or "sin detalle"}'  # v1.115.4: lo que dijo SUNAT
             raise error from exc
+        if exc.code == 429:
+            cache.set(_clave_pausa(), time.time() + PAUSA_429, PAUSA_429)
         raise ErrorSIRE(_error_http(exc.code, detalle)) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise ErrorSIRE(f'No se pudo conectar con SUNAT: {exc}') from exc
@@ -283,6 +311,9 @@ REGISTRAR_AJUSTES = {'RCE': '/rce/ajustesposteriores/web/comprobantesajuspost/{p
 
 def _http_crudo(metodo, url, datos, cabeceras):
     """(cabeceras, cuerpo) de la respuesta; los errores como en _http (401/403 = sesión vencida)."""
+    pausa = _en_pausa()
+    if pausa:
+        raise ErrorSIRE(pausa)
     req = urllib.request.Request(url, data=datos, method=metodo,
                                  headers={'User-Agent': 'Ceiba-ERP', 'Accept': 'application/json', **cabeceras})
     try:
@@ -292,6 +323,8 @@ def _http_crudo(metodo, url, datos, cabeceras):
         detalle = exc.read().decode('utf-8', 'ignore')[:500]
         if exc.code in (401, 403):
             raise SesionVencida('SUNAT no aceptó la sesión al subir el archivo.') from exc
+        if exc.code == 429:
+            cache.set(_clave_pausa(), time.time() + PAUSA_429, PAUSA_429)
         raise ErrorSIRE(_error_http(exc.code, detalle)) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise ErrorSIRE(f'No se pudo conectar con SUNAT: {exc}') from exc
