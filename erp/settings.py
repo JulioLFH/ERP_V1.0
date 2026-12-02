@@ -14,7 +14,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Versión visible en el menú del usuario; actualizarla junto con CHANGELOG.md y la etiqueta de git
 ERP_NOMBRE = 'Ceiba ERP'
-ERP_VERSION = '1.117.46'
+ERP_VERSION = '1.117.47'
 # franja arriba de todas las pantallas (p. ej. «Base de datos de prueba» en el ERP de pruebas); vacío = sin franja
 ERP_AVISO = os.environ.get('ERP_AVISO', '').strip()[:120]
 
@@ -26,8 +26,8 @@ DEBUG_TECNICO = os.environ.get('DEBUG_TECNICO', '') == '1'
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', '*').split(',') if h.strip()]
 CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
 
-# Render / Railway exponen el hostname público en estas variables
-for var in ('RENDER_EXTERNAL_HOSTNAME', 'RAILWAY_PUBLIC_DOMAIN'):
+# Railway expone el hostname público en esta variable (v1.117.47: sin Render)
+for var in ('RAILWAY_PUBLIC_DOMAIN',):
     host = os.environ.get(var)
     if host:
         ALLOWED_HOSTS.append(host)

@@ -12,7 +12,8 @@ configurado** (servicio `postgresql-17` y archivo `.env.postgres`); ahí las bas
 > hacerlo, copie los datos con `copiar_a_postgres` (sección de migración) y audite la base nueva con un usuario de solo
 > lectura.
 
-> Render ya no se usa para desplegar. El código se publica solo en GitHub; el servidor definitivo será propio (VPS).
+> Render ya no se usa (desde v1.117.47 el repositorio no trae `render.yaml`). El código se publica solo en GitHub y
+> los ERP corren en el servidor propio.
 
 ---
 

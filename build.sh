@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Script de build para la nube (Render / Railway / cualquier PaaS Linux)
+# Script de build para la nube (Railway o cualquier PaaS Linux)
 set -o errexit
 
 pip install -r requirements.txt

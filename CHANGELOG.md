@@ -3,6 +3,9 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.47 — 01/12/2026 · Sistema: se quita Render del código
+- Render ya no se usa: se elimina `render.yaml` (que podía volver a crear o desplegar el ERP en Render con cada publicación) y sus instrucciones del README, del ejemplo de variables y de la guía de PostgreSQL. El sistema ya no lee la variable de Render. Los ERP siguen igual: corren en el servidor propio con su base en PostgreSQL y se actualizan desde el panel.
+
 ## v1.117.46 — 01/12/2026 · SIRE: el botón se bloquea al primer clic y se espera tras el límite de SUNAT
 - **Un solo clic:** «Traer de SUNAT» y los demás botones que consultan a SUNAT (consultar de nuevo, aceptar, consultar el ticket, registrar el preliminar, enviar, descargar el libro oficial) se bloquean al presionarlos y muestran «Consultando a SUNAT, espere…» hasta que llega la respuesta. Un segundo clic o Enter mientras carga ya no envía otra consulta (vale para todos los formularios del sistema).
 - **Pausa tras el 429:** si SUNAT responde que hay demasiadas consultas, el sistema no le vuelve a consultar durante 15 minutos aunque se presione el botón, y avisa hasta qué hora esperar. Así no se alarga el bloqueo de SUNAT. Mientras tanto se puede subir el archivo descargado del portal SIRE.

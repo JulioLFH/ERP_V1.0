@@ -105,25 +105,19 @@ La base de trabajo es PostgreSQL 17 (una base por empresa). Instalación, uso di
 .venv\Scripts\python.exe manage.py runserver 8002 --settings=erp.settings_postgres
 ```
 
-## Despliegue en la nube
+## Despliegue
 
-> El despliegue en Render quedó en desuso (19/10/2026): el código se publica solo en GitHub y el servidor
-> definitivo será propio. Las opciones siguientes quedan como referencia.
+Los ERP corren en el servidor propio: el código se publica en GitHub (cada versión con su etiqueta) y el panel de
+servicios instala o actualiza cada ERP desde allí, con su base en el servidor PostgreSQL. Render ya no se usa
+(desde v1.117.47 el repositorio no trae su configuración). Las opciones siguientes quedan como referencia.
 
-El proyecto ya está preparado: `requirements.txt`, `build.sh`, `Procfile`, `render.yaml`, `Dockerfile`, WhiteNoise para estáticos y `DATABASE_URL` para PostgreSQL.
+El proyecto trae `requirements.txt`, `build.sh`, `Procfile`, `Dockerfile`, WhiteNoise para estáticos y `DATABASE_URL` para PostgreSQL.
 
-### Opción A — Render (recomendada, tiene plan gratuito)
-1. Suba esta carpeta a un repositorio de GitHub (ya es un repositorio git con el primer commit):
-   `git remote add origin https://github.com/<usuario>/erp-v1.git` y `git push -u origin main`.
-2. En https://dashboard.render.com → **New + → Blueprint** → elija el repositorio. Render lee `render.yaml` y crea la base PostgreSQL y el servicio web.
-3. Cuando lo pida, defina `DJANGO_SUPERUSER_PASSWORD` (contraseña del usuario `admin` de producción).
-4. Al terminar, su ERP queda en `https://erp-v1.onrender.com` (o el nombre que asigne Render).
-
-### Opción B — Railway / Heroku / cualquier PaaS
+### Opción A — Railway / Heroku / cualquier PaaS
 Usa el `Procfile`. Agregue una base PostgreSQL y defina las variables de `.env.example`
 (`SECRET_KEY`, `DEBUG=0`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `DATABASE_URL`).
 
-### Opción C — VPS / Docker (AWS, Azure, Google Cloud, DigitalOcean)
+### Opción B — VPS / Docker (AWS, Azure, Google Cloud, DigitalOcean)
 ```bash
 docker build -t erp-v1 .
 docker run -p 8000:8000 --env-file .env erp-v1
