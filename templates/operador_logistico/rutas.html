@@ -53,7 +53,7 @@
         </span>
       </div>
       <div class="px-3 py-1 small border-bottom bg-body-tertiary"><i class="bi bi-house-door"></i> Sale de: {% if x.origen.fuente == 'go' %}{{ x.origen.texto }}{% elif x.origen %}<b>{{ x.origen.texto|default:'casa del operador' }}</b> (punto de partida de {{ r.operador.get_full_name|default:r.operador.username }}{% if x.origen.fuente == 'operador (distrito)' %}, aproximado{% endif %}){% else %}<span class="text-muted">la primera parada (sin operador con dirección ni base de Go)</span>{% endif %}</div>
-      {% if x.entregas %}<div class="px-3 py-1 small border-bottom"><i class="bi bi-flag"></i> Termina en: {% for e in x.entregas %}<b>{{ e.agencia.nombre|default:'agencia por definir' }}</b>{% if e.direccion %} ({{ e.direccion }}){% endif %} → {{ e.destinos|join:', ' }}{% if not forloop.last %}; {% endif %}{% endfor %}</div>{% endif %}
+      {% if x.entregas %}<div class="px-3 py-1 small border-bottom"><i class="bi bi-flag"></i> Termina en: {% for e in x.entregas %}<b>{{ e.nombre|default:'agencia por definir' }}</b>{% if e.sede %} · sede {{ e.sede }}{% endif %}{% if e.direccion %} ({{ e.direccion }}){% endif %} → {{ e.destinos|join:', ' }}{% if not forloop.last %}; {% endif %}{% endfor %}</div>{% endif %}
       <ol class="list-group list-group-flush small">{% for d in x.paradas %}
         <li class="list-group-item d-flex gap-2 align-items-start{% if d.sol.estado != 'ASIGNADO' %} bg-body-tertiary{% endif %}">
           <span class="badge rounded-pill text-bg-{% if d.sol.estado != 'ASIGNADO' %}success{% else %}dark{% endif %}">{{ forloop.counter }}</span>
@@ -94,7 +94,7 @@
 </div>
 
 <h2 class="h5 mt-4" id="ruta-destino">Ruta de destino</h2>
-<p class="small text-muted mb-2">Lo que se recoge se agrupa por departamento de destino (de cualquier cliente) en cuanto llega su guía. Para cada departamento: fecha de envío, quién lo lleva, en qué agencia lo dejan los operadores de recojo, a qué agencia llega y qué operador lo recoge allá. Se repite lo del último despacho a ese destino; ajústelo aquí. Luego se confirma y se emite la guía consolidada en el <a href="{% url 'operador_logistico:planificacion' %}">tablero por destino</a>; el seguimiento sigue hasta que el operador de destino lo recoge en la agencia.</p>
+<p class="small text-muted mb-2">Lo que se recoge se agrupa por departamento y provincia de destino (de cualquier cliente) en cuanto llega su guía. Para cada destino: fecha de envío, quién lo lleva, en qué agencia lo dejan los operadores de recojo, a qué agencia llega y qué operador lo recoge allá. Se repite lo del último despacho a ese destino; ajústelo aquí. Luego se confirma y se emite la guía consolidada en el <a href="{% url 'operador_logistico:planificacion' %}">tablero por destino</a>; el seguimiento sigue hasta que el operador de destino lo recoge en la agencia.</p>
 <div class="row g-3">{% for grupo, guias in grupos %}
   <div class="col-xl-4 col-lg-6" id="plan-{{ grupo.pk }}"><div class="card h-100{% if grupo.planificado %} border-success{% else %} border-warning{% endif %}">
     <div class="card-header d-flex justify-content-between align-items-center small"><span><b>{{ grupo.destino }}</b> · <a href="{% url 'operador_logistico:consolidado' grupo.pk %}">{{ grupo.numero }}</a></span><span>{{ guias|length }} guía(s)</span></div>

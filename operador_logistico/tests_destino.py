@@ -167,24 +167,27 @@ class DestinoSinAlmacenTest(Base):
 
 
 class DestinoPorDepartamentoTest(Base):
-    """v1.117.25: la ruta de destino es por departamento, con fecha de envío."""
+    """v1.117.25: la ruta de destino tiene fecha de envío. v1.117.49: otra vez por departamento y provincia."""
 
     def test_agrupa_por_departamento_y_planifica_fecha(self):
         from datetime import date
         self.solicitud_con_guias({'numero': 1, 'ubigeo': '040101'}, {'numero': 2, 'ubigeo': '040501', 'dest_doc': '20100070971'},
                                  {'numero': 3, 'ubigeo': '230101', 'direccion': 'Av. Bolognesi 1, Tacna'})
-        aqp = Consolidado.objects.get(departamento='AREQUIPA')  # Arequipa y Caylloma: un solo grupo
-        self.assertEqual(aqp.guias.count(), 2)
+        aqp = Consolidado.objects.get(departamento='AREQUIPA', provincia='AREQUIPA')  # Caylloma va aparte
+        self.assertEqual(aqp.guias.count(), 1)
         self.assertEqual(aqp.destino, 'AREQUIPA')
+        caylloma = Consolidado.objects.get(departamento='AREQUIPA', provincia='CAYLLOMA')
+        self.assertEqual(caylloma.destino, 'CAYLLOMA (AREQUIPA)')
         tacna = Consolidado.objects.get(departamento='TACNA')
         srv.planificar_destino(aqp, self.admin, llegada_ubigeo='040101', llegada_direccion='Agencia AQP',
                                fecha_envio=date(2026, 12, 2))
         aqp.refresh_from_db()
         self.assertEqual(aqp.fecha_envio, date(2026, 12, 2))
         grupos, _ = srv.tablero()
-        self.assertEqual([g for g, _ in grupos], [aqp, tacna])  # primero el que tiene fecha de envío
-        with self.assertRaises(srv.ErrorOperador):
-            srv.mover_guia(GuiaCliente.objects.get(numero='3'), aqp, self.admin)
+        self.assertEqual([g for g, _ in grupos], [aqp, caylloma, tacna])  # primero el que tiene fecha de envío
+        for n in '23':
+            with self.assertRaises(srv.ErrorOperador):
+                srv.mover_guia(GuiaCliente.objects.get(numero=n), aqp, self.admin)
         self.client.force_login(self.admin)
         r = self.client.post(reverse('operador_logistico:planificacion'), {
             'accion': 'plan_destino', 'grupo': tacna.pk, 'transportista': '', 'embarque_direccion': 'Agencia Lima',

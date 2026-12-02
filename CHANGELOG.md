@@ -3,6 +3,12 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.49 — 02/12/2026 · Operador logístico: agencias de envío y despacho por departamento y provincia
+- **Agencias de envío** (Planificación › Agencias de envío): se registra cada agencia con su RUC (va como transportista en la guía remitente) y sus sedes, con dirección y ubigeo elegido por departamento, provincia y distrito: **dónde se deja la carga** (casi siempre en La Victoria) y **dónde llega** en cada destino. Una sede o agencia se puede dejar de ofrecer sin afectar los despachos anteriores.
+- **Ruta de destino:** al planificar el despacho (tablero por destino o ruta de recojo) se elige la sede donde se deja y la sede de llegada en ese destino; la agencia, la dirección y el ubigeo van solos a la guía remitente (parte de la sede de embarque y llega a la sede de destino). El siguiente despacho a ese destino repite las mismas sedes. Sigue pudiéndose escribir otra agencia o dirección a mano.
+- **Celular:** en «Entrega en la agencia» y en «Mi ruta de hoy» se ve la agencia y la sede donde dejar la carga; la conformidad (foto y número de la guía de envío) queda en la bitácora con la sede.
+- **Guía remitente por departamento y provincia:** como pidió el operador logístico, cada provincia de destino va en su propio despacho (por ejemplo Arequipa y Caylloma por separado). Lo que se estaba agrupando se separa solo al actualizar.
+
 ## v1.117.48 — 02/12/2026 · Operador logístico: el celular muestra las solicitudes del día con su estado
 - **Celular:** en «Mis solicitudes de recojo» salen todas las del día; lo que cambia es el estado. Las que faltan recoger dicen **En espera** (se tocan para escanear, como antes) y las que el operador ya recogió hoy (o las de su ruta de hoy) siguen en la lista como **Recepcionado**, con la hora y cuántas guías se recogieron (y cuántas quedaron sin escanear); ya no se pueden volver a abrir. Al día siguiente solo quedan las que siguen en espera.
 - **Mi ruta de hoy:** se sigue viendo después de cerrarla («1 de 1 recogidas» y dónde dejar la carga).

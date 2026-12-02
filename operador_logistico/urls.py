@@ -15,6 +15,7 @@ urlpatterns = [
     path('rutas/<int:pk>/hoja/', views.ruta_hoja, name='ruta_hoja'),
     path('rutas/operadores/', views.operadores_recojo, name='operadores_recojo'),
     path('destinos/operadores/', views.operadores_destino, name='operadores_destino'),
+    path('destinos/agencias/', views.agencias, name='agencias'),
     path('facturacion/', views.facturacion, name='facturacion'),
     path('guias/', views.guias, name='guias'),
     path('guias/<int:pk>/', views.guia, name='guia'),

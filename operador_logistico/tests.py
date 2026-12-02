@@ -308,7 +308,7 @@ class FlujoTest(Base):
         # tablero: dos grupos por destino, de cualquier cliente
         grupos, sin_destino = srv.tablero()
         destinos = {g.destino: len(gs) for g, gs in grupos}
-        self.assertEqual(destinos, {'AREQUIPA': 2, 'LA LIBERTAD': 1})  # v1.117.25: por departamento
+        self.assertEqual(destinos, {'AREQUIPA': 2, 'TRUJILLO (LA LIBERTAD)': 1})  # v1.117.49: dpto. y provincia
         aqp = Consolidado.objects.get(departamento='AREQUIPA')
         tru = Consolidado.objects.get(departamento='LA LIBERTAD')
         g3 = GuiaCliente.objects.get(numero='3')

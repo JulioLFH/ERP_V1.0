@@ -78,7 +78,7 @@ label small{font-weight:500;font-size:17px;color:var(--m)}
       <h1>Mi ruta de hoy</h1>
       <p class="nota">{{ ruta.numero }} · {{ ruta.zona }}{% if ruta.placa %} · {{ ruta.placa }}{% endif %} · {{ hechas }} de {{ paradas|length }} recogidas</p>
       {% if google %}<a class="grande verde" href="{{ google }}" target="_blank" rel="noopener">Abrir la ruta en Google Maps<small>las paradas que faltan, en orden</small></a>{% endif %}
-      {% if entregas %}<p class="nota"><b>Al terminar, deje la carga en:</b>{% for e in entregas %}<br>{{ e.agencia.nombre|default:'agencia por definir' }}{% if e.direccion %} · {{ e.direccion }}{% endif %} ({{ e.destinos|join:', ' }}){% endfor %}</p>{% endif %}
+      {% if entregas %}<p class="nota"><b>Al terminar, deje la carga en:</b>{% for e in entregas %}<br>{{ e.nombre|default:'agencia por definir' }}{% if e.sede %} · sede {{ e.sede }}{% endif %}{% if e.direccion %} · {{ e.direccion }}{% endif %} ({{ e.destinos|join:', ' }}){% endfor %}</p>{% endif %}
     </div>{% endif %}
     <div id="aviso-inicio" class="resultado oculto"></div>
     <h1>Mis solicitudes de recojo</h1>

@@ -512,6 +512,7 @@ MODULOS = [
                         ('Guías de los clientes', 'operador_logistico:guias', 'bi-qr-code')]),
             ('Planificación', [('Tablero por destino', 'operador_logistico:planificacion', 'bi-signpost-split'),
                                ('Operadores de destino', 'operador_logistico:operadores_destino', 'bi-person-check'),
+                               ('Agencias de envío', 'operador_logistico:agencias', 'bi-building'),
                                ('Consolidados', 'operador_logistico:consolidados', 'bi-truck')]),
             ('Facturación acumulada', 'operador_logistico:facturacion'),
             ('App del operador (celular)', 'operador_logistico:movil'),

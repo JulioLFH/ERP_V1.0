@@ -319,11 +319,26 @@ def planificacion(request):
     return render(request, 'operador_logistico/planificacion.html', {
         'grupos': grupos, 'sin_destino': sin_destino, 'abiertos': [g for g, _ in grupos],
         'planificar': puede(request.user, 'operador_logistico.planificar'), 'operadores': rr.operadores(),
-        'transportistas': _transportistas()})
+        'transportistas': _transportistas(), **_sedes()})
 
 
 def _transportistas():
     return Tercero.objects.filter(activo=True, tipo__in=('PROVEEDOR', 'AMBOS')).order_by('nombre')
+
+
+def _sedes():
+    """v1.117.49: las sedes registradas de las agencias de envío, para planificar la ruta de destino."""
+    return {'sedes_embarque': list(srv.sedes(embarque=True)), 'sedes_llegada': list(srv.sedes(llegada=True))}
+
+
+def _sede_post(valor, **filtro):
+    from .models import SedeAgencia
+    if not valor:
+        return None
+    sede = SedeAgencia.objects.filter(pk=valor if valor.isdigit() else 0, activa=True, **filtro)         .select_related('agencia__tercero').first()
+    if sede is None:
+        raise srv.ErrorOperador('Elija la sede de la lista (Agencias de envío).')
+    return sede
 
 
 def _guardar_plan(request):
@@ -342,9 +357,13 @@ def _guardar_plan(request):
         fecha_envio = None
     if texto and fecha_envio is None:
         raise srv.ErrorOperador('La fecha de envío no es válida.')
+    sede_embarque = _sede_post(P.get('sede_embarque') or '', embarque=True)
+    sede_llegada = _sede_post(P.get('sede_llegada') or '', llegada=True)
+    if transportista is not None and (sede_embarque or sede_llegada) and             transportista.pk not in {s.agencia.tercero_id for s in (sede_embarque, sede_llegada) if s}:
+        transportista = None  # con sede registrada, la agencia es la de la sede
     srv.planificar_destino(grupo, request.user, transportista, P.get('embarque_ubigeo', ''),
                            P.get('embarque_direccion', ''), P.get('llegada_ubigeo', ''), P.get('llegada_direccion', ''),
-                           _operador_post(request), fecha_envio)
+                           _operador_post(request), fecha_envio, sede_embarque, sede_llegada)
     messages.success(request, f'Ruta de destino de {grupo.numero} ({grupo.destino}) guardada.')
 
 
@@ -637,7 +656,7 @@ def rutas(request):
         'fecha': fecha, 'rutas': lista, 'sin_ruta': sin_ruta, 'otros_dias': rr.de_otros_dias(fecha),
         'observadas': rr.observadas().count(), 'operadores': operadores, 'cfg': ConfigOperador.actual(),
         'base': rr.base(), 'planificar': puede(request.user, 'operador_logistico.planificar'),
-        'con_salida': len(rr.operadores_libres(fecha)), 'grupos': grupos, 'transportistas': _transportistas(),
+        'con_salida': len(rr.operadores_libres(fecha)), 'grupos': grupos, 'transportistas': _transportistas(), **_sedes(),
         'vehiculos': Vehiculo.objects.filter(activo=True), 'conductores': Conductor.objects.filter(activo=True),
         'abiertas': [x['r'] for x in lista if x['r'].estado != 'CERRADA']})
 
@@ -687,6 +706,45 @@ def operadores_recojo(request):
         filas.append({'u': u, 'form': form, 'salida': rr.salida(f)})
     return render(request, 'operador_logistico/operadores_recojo.html', {
         'filas': filas, 'planificar': puede(request.user, 'operador_logistico.planificar')})
+
+
+@login_required
+def agencias(request):
+    """v1.117.49: las agencias de envío (su RUC va como transportista en la guía remitente) y sus sedes: donde los
+    operadores de recojo dejan la carga (casi siempre en La Victoria) y donde llega en cada destino."""
+    from .models import AgenciaEnvio, SedeAgencia
+    planificar = puede(request.user, 'operador_logistico.planificar')
+    if request.method == 'POST':
+        if not planificar:
+            raise PermissionDenied
+        P = request.POST
+        accion = P.get('accion')
+        try:
+            if accion == 'agencia':
+                agencia, creada = srv.registrar_agencia(P.get('ruc'), P.get('razon_social'), P.get('nombre'),
+                                                        P.get('telefono'), request.user)
+                messages.success(request, f'Agencia {agencia} {"registrada" if creada else "actualizada"}: agregue '
+                                          f'sus sedes abajo.')
+            elif accion == 'sede':
+                agencia = AgenciaEnvio.objects.filter(pk=P.get('agencia') or 0, activa=True).first()
+                if agencia is None:
+                    raise srv.ErrorOperador('Elija la agencia de la sede.')
+                sede = srv.agregar_sede(agencia, P.get('nombre'), P.get('direccion'), P.get('ubigeo'),
+                                        P.get('embarque') == '1', P.get('llegada') == '1', P.get('telefono'))
+                messages.success(request, f'Sede {sede.nombre} de {agencia} agregada ({sede.lugar}).')
+            elif accion in ('quitar_sede', 'quitar_agencia'):
+                modelo = SedeAgencia if accion == 'quitar_sede' else AgenciaEnvio
+                fila = get_object_or_404(modelo, pk=P.get('fila') or 0)
+                fila.activa = False  # no se borra: los despachos anteriores la siguen mostrando
+                fila.save(update_fields=['activa'])
+                messages.success(request, f'{fila} ya no se ofrece al planificar (los despachos anteriores no '
+                                          f'cambian).')
+        except srv.ErrorOperador as exc:
+            _error(request, exc)
+        return redirect('operador_logistico:agencias')
+    lista = AgenciaEnvio.objects.filter(activa=True).select_related('tercero').prefetch_related('sedes')
+    return render(request, 'operador_logistico/agencias.html', {
+        'agencias': [(a, [s for s in a.sedes.all() if s.activa]) for a in lista], 'planificar': planificar})
 
 
 @login_required

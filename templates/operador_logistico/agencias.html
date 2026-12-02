@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% block title %}Agencias de envío{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-2">
+  <h1 class="page-title mb-0">Agencias de envío</h1>
+  <div class="d-flex gap-2"><a href="{% url 'operador_logistico:planificacion' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-signpost-split"></i> Tablero por destino</a><a href="{% url 'operador_logistico:operadores_destino' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-person-check"></i> Operadores de destino</a></div>
+</div>
+<p class="small text-muted">Las agencias con las que viaja la carga a provincia. Su RUC va como transportista en la guía remitente del despacho. Cada agencia tiene sus sedes: <b>donde se deja la carga</b> (los operadores de recojo terminan su ruta ahí; casi siempre en La Victoria) y <b>donde llega</b> en cada destino (ahí la recoge el operador de destino). Al planificar un despacho se elige la agencia y sus sedes, y la dirección y el ubigeo van solos a la guía.</p>
+
+{% for a, sedes in agencias %}
+<div class="card mb-3"><div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div><b>{{ a }}</b> <span class="text-muted small">· {{ a.tercero.nombre }} · RUC {{ a.tercero.numero_doc }}{% if a.telefono %} · {{ a.telefono }}{% endif %}</span></div>
+  {% if planificar %}<form method="post">{% csrf_token %}<input type="hidden" name="accion" value="quitar_agencia"><input type="hidden" name="fila" value="{{ a.pk }}"><button class="btn btn-sm btn-outline-danger" data-confirmar="¿Dejar de ofrecer la agencia {{ a }} al planificar?" aria-label="Quitar la agencia {{ a }}"><i class="bi bi-x-lg"></i></button></form>{% endif %}
+</div>
+<div class="table-responsive"><table class="table table-sm mb-0 small align-middle">
+  <thead><tr><th>Sede</th><th>Dirección</th><th>Lugar (ubigeo)</th><th>Uso</th><th>Teléfono</th><th></th></tr></thead>
+  <tbody>{% for s in sedes %}<tr><td>{{ s.nombre }}</td><td>{{ s.direccion }}</td><td>{{ s.lugar }} <span class="text-muted">({{ s.ubigeo }})</span></td>
+    <td>{% if s.embarque %}<span class="badge text-bg-primary">Se deja la carga</span> {% endif %}{% if s.llegada %}<span class="badge text-bg-success">Llega carga</span>{% endif %}</td>
+    <td>{{ s.telefono|default:'—' }}</td>
+    <td class="text-end">{% if planificar %}<form method="post">{% csrf_token %}<input type="hidden" name="accion" value="quitar_sede"><input type="hidden" name="fila" value="{{ s.pk }}"><button class="btn btn-sm btn-outline-danger" data-confirmar="¿Dejar de ofrecer la sede {{ s.nombre }}?" aria-label="Quitar la sede {{ s.nombre }}"><i class="bi bi-x-lg"></i></button></form>{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="6" class="text-muted">Sin sedes: agregue abajo dónde se deja la carga y dónde llega.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% empty %}
+<div class="alert alert-info small">Aún no hay agencias de envío. Registre la primera abajo con su RUC y luego sus sedes.</div>
+{% endfor %}
+
+{% if planificar %}
+<div class="row g-3">
+  <div class="col-lg-5"><div class="card h-100"><div class="card-header fw-semibold">Registrar agencia</div><div class="card-body">
+    <form method="post" class="row g-2 small">{% csrf_token %}<input type="hidden" name="accion" value="agencia">
+      <div class="col-6"><label class="form-label mb-1" for="ag-ruc">RUC</label><input id="ag-ruc" name="ruc" class="form-control form-control-sm" inputmode="numeric" maxlength="11" required></div>
+      <div class="col-6"><label class="form-label mb-1" for="ag-nombre">Nombre comercial</label><input id="ag-nombre" name="nombre" class="form-control form-control-sm" maxlength="120" placeholder="Por ejemplo: Shalom"></div>
+      <div class="col-12"><label class="form-label mb-1" for="ag-rs">Razón social</label><input id="ag-rs" name="razon_social" class="form-control form-control-sm" maxlength="200" placeholder="Como figura en su RUC (si el RUC ya está registrado, se usa ese)"></div>
+      <div class="col-6"><label class="form-label mb-1" for="ag-tel">Teléfono</label><input id="ag-tel" name="telefono" class="form-control form-control-sm" maxlength="50"></div>
+      <div class="col-6 d-flex align-items-end"><button class="btn btn-sm btn-primary w-100"><i class="bi bi-plus-lg"></i> Registrar agencia</button></div>
+    </form></div></div></div>
+  <div class="col-lg-7"><div class="card h-100"><div class="card-header fw-semibold">Agregar sede</div><div class="card-body">
+    {% if agencias %}<form method="post" class="row g-2 small">{% csrf_token %}<input type="hidden" name="accion" value="sede">
+      <div class="col-md-6"><label class="form-label mb-1" for="se-ag">Agencia</label><select id="se-ag" name="agencia" class="form-select form-select-sm" required>{% for a, _ in agencias %}<option value="{{ a.pk }}">{{ a }}</option>{% endfor %}</select></div>
+      <div class="col-md-6"><label class="form-label mb-1" for="se-nombre">Nombre de la sede</label><input id="se-nombre" name="nombre" class="form-control form-control-sm" maxlength="80" placeholder="Por ejemplo: La Victoria"></div>
+      <div class="col-12"><label class="form-label mb-1" for="se-dir">Dirección</label><input id="se-dir" name="direccion" class="form-control form-control-sm" maxlength="250" required></div>
+      <div class="col-md-4"><label class="form-label mb-1" for="se-dep">Departamento</label><select id="se-dep" class="form-select form-select-sm" data-ubigeo-nivel="departamento"></select></div>
+      <div class="col-md-4"><label class="form-label mb-1" for="se-prov">Provincia</label><select id="se-prov" class="form-select form-select-sm" data-ubigeo-nivel="provincia"></select></div>
+      <div class="col-md-4"><label class="form-label mb-1" for="se-dist">Distrito</label><select id="se-dist" name="ubigeo" class="form-select form-select-sm" data-ubigeo-nivel="distrito" data-valor="150115" required></select><div class="form-text"></div></div>
+      <div class="col-md-8"><span class="form-label d-block mb-1">Uso de la sede</span>
+        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" id="se-emb" name="embarque" value="1"><label class="form-check-label" for="se-emb">Aquí se deja la carga</label></div>
+        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" id="se-lle" name="llegada" value="1"><label class="form-check-label" for="se-lle">Aquí llega carga</label></div></div>
+      <div class="col-md-4"><label class="form-label mb-1" for="se-tel">Teléfono</label><input id="se-tel" name="telefono" class="form-control form-control-sm" maxlength="50"></div>
+      <div class="col-12"><button class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> Agregar sede</button></div>
+    </form>{% else %}<p class="small text-muted mb-0">Primero registre la agencia.</p>{% endif %}
+  </div></div></div>
+</div>
+{% endif %}
+{% endblock %}

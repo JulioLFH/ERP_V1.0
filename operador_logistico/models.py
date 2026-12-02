@@ -396,6 +396,11 @@ class Consolidado(models.Model):
     embarcado_en = models.DateTimeField('Entregado en la agencia', null=True, blank=True)
     embarcado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                       related_name='+', verbose_name='Entregó en la agencia')
+    # v1.117.49: las sedes registradas de la agencia de envío (dónde se deja y a dónde llega)
+    sede_embarque = models.ForeignKey('SedeAgencia', on_delete=models.SET_NULL, null=True, blank=True,
+                                      related_name='+', verbose_name='Sede donde se deja')
+    sede_llegada = models.ForeignKey('SedeAgencia', on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name='+', verbose_name='Sede de llegada')
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -593,6 +598,62 @@ class RegistroCeibaGO(models.Model):
 
     def __str__(self):
         return f'{self.get_tipo_display()} · {self.pedido or "sin pedido"}'
+
+
+class AgenciaEnvio(models.Model):
+    """v1.117.49: agencia de envío (Shalom, Marvisur, …) con la que viaja el despacho. Es un proveedor (su RUC va en la
+    guía remitente como transportista) y tiene sedes: donde los operadores de recojo dejan la carga (casi siempre en
+    La Victoria) y donde llega en cada destino."""
+    tercero = models.OneToOneField('core.Tercero', on_delete=models.PROTECT, related_name='agencia_envio',
+                                   verbose_name='Empresa (RUC)')
+    nombre = models.CharField('Nombre comercial', max_length=120, blank=True)
+    telefono = models.CharField('Teléfono', max_length=50, blank=True)
+    activa = models.BooleanField(default=True)
+    creado = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['nombre', 'id']
+        verbose_name = 'agencia de envío'
+        verbose_name_plural = 'agencias de envío'
+
+    def __str__(self):
+        return self.nombre or self.tercero.nombre
+
+
+class SedeAgencia(models.Model):
+    """v1.117.49: un local de la agencia de envío: aquí se deja la carga (embarque) o aquí llega (llegada), o ambos."""
+    agencia = models.ForeignKey(AgenciaEnvio, on_delete=models.CASCADE, related_name='sedes')
+    nombre = models.CharField('Sede', max_length=80, help_text='Por ejemplo: La Victoria - Av. Luna Pizarro')
+    direccion = models.CharField('Dirección', max_length=250)
+    ubigeo = models.CharField(max_length=6)
+    departamento = models.CharField(max_length=60, blank=True, editable=False)
+    provincia = models.CharField(max_length=60, blank=True, editable=False)
+    distrito = models.CharField(max_length=60, blank=True, editable=False)
+    embarque = models.BooleanField('Se deja la carga aquí', default=False)
+    llegada = models.BooleanField('Llega carga aquí', default=False)
+    telefono = models.CharField('Teléfono', max_length=50, blank=True)
+    activa = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['agencia', 'departamento', 'provincia', 'nombre', 'id']
+        verbose_name = 'sede de agencia'
+        verbose_name_plural = 'sedes de agencia'
+
+    def __str__(self):
+        return f'{self.agencia} · {self.nombre}'
+
+    @property
+    def lugar(self):
+        partes = [self.distrito, self.provincia if self.provincia != self.distrito else '', self.departamento
+                  if self.departamento not in (self.provincia, '') else '']
+        return ' - '.join(p for p in partes if p)
+
+    def save(self, *args, **kwargs):
+        from core import ubigeo
+        fila = ubigeo.tabla().get(self.ubigeo or '')
+        if fila:
+            self.departamento, self.provincia, self.distrito = (f.upper() for f in fila)
+        super().save(*args, **kwargs)
 
 
 class OperadorDestino(models.Model):

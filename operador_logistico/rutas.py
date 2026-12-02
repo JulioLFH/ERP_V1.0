@@ -183,7 +183,8 @@ def detalle(sol, perfil=None):
     ubigeo = sol.almacen_ubigeo or (perfil.almacen_ubigeo if perfil else '')
     return {'sol': sol, 'lat': lat, 'lon': lon, 'fuente': fuente, 'bultos': bultos, 'kg': kg,
             'distrito': distrito(ubigeo), 'zona': zona_de(ubigeo),
-            'guias': list(sol.guias.select_related('estado', 'operador_destino', 'consolidado__transportista')
+            'guias': list(sol.guias.select_related('estado', 'operador_destino', 'consolidado__transportista',
+                                                    'consolidado__sede_embarque__agencia__tercero')
                           .order_by('serie', 'numero'))}
 
 
@@ -533,7 +534,11 @@ def entregas(detalles):
             if c is None:
                 continue
             clave = (c.transportista_id, c.embarque_direccion)
-            x = lugares.setdefault(clave, {'agencia': c.transportista, 'direccion': c.embarque_direccion,
+            # v1.117.49: con la sede registrada, el nombre comercial de la agencia y el de la sede
+            sede = c.sede_embarque
+            nombre = str(sede.agencia) if sede else (c.transportista.nombre if c.transportista_id else '')
+            x = lugares.setdefault(clave, {'agencia': c.transportista, 'nombre': nombre,
+                                           'sede': sede.nombre if sede else '', 'direccion': c.embarque_direccion,
                                            'ubigeo': c.embarque_ubigeo, 'destinos': [], 'guias': 0})
             if c.destino not in x['destinos']:
                 x['destinos'].append(c.destino)

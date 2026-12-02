@@ -5,7 +5,7 @@
   <h1 class="page-title mb-0">Tablero por destino</h1>
   <a href="{% url 'operador_logistico:consolidados' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-truck"></i> Consolidados</a>
 </div>
-<p class="small text-muted">Las guías se agrupan solas por departamento de destino, de cualquier cliente, desde que llega su guía; cada grupo tiene su fecha de envío. Logística confirma cada grupo o mueve guías entre grupos; luego emite una guía consolidada por grupo. No hay almacén de Go: los operadores de recojo dejan la carga en la agencia de embarque planificada para cada destino; viaja hasta la agencia de llegada, donde la recoge el operador de destino, que la entrega o la guarda en custodia en su casa. La ruta de destino también se planifica en la Ruta de recojo (<a href="{% url 'operador_logistico:operadores_destino' %}">operadores de destino</a>).</p>
+<p class="small text-muted">Las guías se agrupan solas por departamento y provincia de destino, de cualquier cliente, desde que llega su guía; cada grupo tiene su fecha de envío. Logística confirma cada grupo o mueve guías entre grupos; luego emite una guía consolidada por grupo. No hay almacén de Go: los operadores de recojo dejan la carga en la agencia de embarque planificada para cada destino; viaja hasta la agencia de llegada, donde la recoge el operador de destino, que la entrega o la guarda en custodia en su casa. La ruta de destino también se planifica en la Ruta de recojo (<a href="{% url 'operador_logistico:operadores_destino' %}">operadores de destino</a>).</p>
 <div class="row g-3">
 {% for grupo, guias in grupos %}
   <div class="col-xl-4 col-lg-6"><div class="card h-100{% if grupo.estado == 'CONFIRMADO' %} border-success{% endif %}">
@@ -20,7 +20,7 @@
         <div class="text-muted">{{ g.emisor_nombre|default:g.cliente.nombre }} → {{ g.destinatario_nombre|default:'—' }} · {{ g.bultos }} bulto(s) · {{ g.peso|floatformat:2 }} kg</div>
         {% if planificar %}
         <form method="post" class="d-flex gap-1 mt-1">{% csrf_token %}<input type="hidden" name="accion" value="mover"><input type="hidden" name="guia" value="{{ g.pk }}">
-          <select name="grupo" class="form-select form-select-sm" aria-label="Mover a otro grupo" required><option value="">Mover a otro grupo de {{ grupo.departamento }}…</option>{% for otro in abiertos %}{% if otro != grupo and otro.departamento == grupo.departamento %}<option value="{{ otro.pk }}">{{ otro.numero }} · {{ otro.destino }}</option>{% endif %}{% endfor %}<option value="nuevo">Nuevo grupo de {{ grupo.departamento }}</option></select>
+          <select name="grupo" class="form-select form-select-sm" aria-label="Mover a otro grupo" required><option value="">Mover a otro grupo de {{ grupo.destino }}…</option>{% for otro in abiertos %}{% if otro != grupo and otro.departamento == grupo.departamento and otro.provincia == grupo.provincia %}<option value="{{ otro.pk }}">{{ otro.numero }} · {{ otro.destino }}</option>{% endif %}{% endfor %}<option value="nuevo">Nuevo grupo de {{ grupo.destino }}</option></select>
           <button class="btn btn-sm btn-outline-secondary text-nowrap">Mover</button>
         </form>{% endif %}
       </li>{% endfor %}</ul>
