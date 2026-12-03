@@ -582,8 +582,10 @@ document.querySelectorAll('input[data-sigue-fecha]').forEach((contable) => {
   const vence = document.getElementById('id_fecha_vencimiento');
   const tercero = document.getElementById('id_tercero');
   const forma = document.getElementById('id_forma_pago');
+  const entreCuotas = document.getElementById('id_dias_entre_cuotas');  // solo en ventas
   if (emision && vence && window.ERP_TERCERO_CREDITO_URL) {
     let manual = !!vence.value;
+    let diasManual = false;
     vence.addEventListener('input', () => { manual = true; });
     // AUD-06: la forma de pago sigue al cliente (crédito si tiene días) mientras el usuario no la elija a mano;
     // en un documento que ya existe no se toca
@@ -608,12 +610,24 @@ document.querySelectorAll('input[data-sigue-fecha]').forEach((contable) => {
         if (dias && forma.value !== 'CREDITO') { forma.value = 'CREDITO'; formaPropuesta = true; }
         else if (!dias && formaPropuesta && forma.value === 'CREDITO') { forma.value = 'CONTADO'; formaPropuesta = false; }
       }
+      if (entreCuotas) {
+        // v1.117.54 (ventas): vencimiento propuesto = emisión + días entre cuotas; el cliente propone los días.
+        // La casilla se puede cambiar a mano; cambiar la emisión o los días la vuelve a calcular.
+        if (porCliente && dias && !diasManual && !/\/editar\//.test(location.pathname)) entreCuotas.value = dias;
+        const explicito = ev && (ev.target === emision || ev.target === entreCuotas || ev.target === forma);
+        if (!emision.value || (manual && !explicito)) return;
+        manual = false;
+        if (!forma || forma.value !== 'CREDITO') { vence.value = emision.value; return; }
+        vence.value = sumar(emision.value, parseInt(entreCuotas.value, 10) || dias || 30);
+        return;
+      }
       if (manual || !emision.value) return;
       if (forma && forma.value !== 'CREDITO') dias = 0;
       if (forma && forma.value === 'CREDITO' && !dias) { vence.value = ''; return; }  // lo calcula el servidor
       vence.value = sumar(emision.value, dias);
     }
-    [emision, tercero, forma].forEach((el) => { if (el) el.addEventListener('change', proponer); });
+    [emision, tercero, forma, entreCuotas].forEach((el) => { if (el) el.addEventListener('change', proponer); });
+    if (entreCuotas) entreCuotas.addEventListener('input', (e) => { if (e.isTrusted) diasManual = true; proponer(e); });
     proponer();
   }
   // reportes con Desde / Hasta vacíos y sin filtros en la dirección: se propone el mes en curso

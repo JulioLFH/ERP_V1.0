@@ -3,6 +3,11 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.54 — 03/12/2026 · Ventas: vencimiento con los días entre cuotas y la forma de pago como se eligió
+- **Vencimiento de la factura al crédito** = fecha de emisión + **días entre cuotas**. Se propone solo al cambiar la emisión o los días y se puede cambiar a mano; si queda vacío, se calcula al guardar. Antes se usaban los días de crédito del cliente.
+- **Días entre cuotas**: al elegir el cliente se proponen sus días de crédito; vacío = los del cliente (o 30). Con varias cuotas, cada una vence esos días después de la anterior.
+- **Crédito o contado se guarda como se eligió**: una factura o boleta al crédito con 1 cuota ya no pasa sola a «Contado» (cambio de la v1.117.4). Va a SUNAT como crédito con su cuota y su vencimiento, y el detalle muestra el cronograma también con 1 cuota.
+
 ## v1.117.53 — 02/12/2026 · Operador logístico: un correo es una sola oportunidad en el CRM
 - **Pedidos por correo o WhatsApp con varios RECOJO:** cada RECOJO sigue siendo su propia solicitud de recojo, pero en el CRM queda **una sola oportunidad** por mensaje («Solicitudes de recojo SR-…, SR-…: cliente»), con una sola cotización en borrador que reúne las guías de todas. Antes salía una oportunidad por cada solicitud.
 - **Líneas cortadas por el correo:** si Gmail u otro programa parte en dos la línea RECOJO o ENTREGA, se vuelve a unir antes de leerla (antes el pedido quedaba en observación por dirección incompleta).

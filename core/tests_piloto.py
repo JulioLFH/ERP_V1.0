@@ -96,28 +96,30 @@ class OrdenCompraSinAprobarTest(Base):
 
 
 class VencimientoCreditoTest(Base):
-    """VEN-01: factura a crédito sin fecha de vencimiento = emisión + días de crédito."""
+    """VEN-01 / v1.117.54: factura a crédito: vencimiento = emisión + días entre cuotas (vacío = los del cliente)."""
 
-    def test_credito_toma_los_dias_del_cliente(self):
+    def test_credito_vence_con_los_dias_entre_cuotas(self):
         from ventas.forms import VentaForm
         cliente = Tercero.objects.filter(tipo='CLIENTE', tipo_doc='6').first()
         cliente.dias_credito = 30
         cliente.save()
         base = {'tipo_comprobante': '01', 'serie': '', 'numero': '', 'tercero': cliente.pk, 'fecha_emision': HOY,
-                'forma_pago': 'CREDITO', 'cuotas': '1', 'dias_entre_cuotas': '30', 'moneda': 'PEN', 'tipo_cambio': '1',
+                'forma_pago': 'CREDITO', 'cuotas': '1', 'dias_entre_cuotas': '45', 'moneda': 'PEN', 'tipo_cambio': '1',
                 'tipo_operacion': 'GRAVADA', 'detraccion_pct': '0', 'retencion_pct': '0', 'percepcion_pct': '0',
                 'icbper': '0', 'almacen': self.almacen.pk}
-        form = VentaForm(data={**base, 'fecha_vencimiento': ''})
+        form = VentaForm(data={**base, 'fecha_vencimiento': ''})  # vacío: emisión + 45
         form.is_valid()
-        self.assertEqual(form.cleaned_data['fecha_vencimiento'], HOY + timedelta(days=30))
+        self.assertEqual(form.cleaned_data['fecha_vencimiento'], HOY + timedelta(days=45))
+        self.assertEqual(form.cleaned_data['forma_pago'], 'CREDITO')
+        form = VentaForm(data={**base, 'fecha_vencimiento': (HOY + timedelta(days=10)).isoformat()})  # escrita: se respeta
+        form.is_valid()
+        self.assertEqual(form.cleaned_data['fecha_vencimiento'], HOY + timedelta(days=10))
         form = VentaForm(data={**base, 'fecha_vencimiento': HOY.isoformat()})
         self.assertFalse(form.is_valid())
         self.assertIn('posterior a la emisión', str(form.errors['fecha_vencimiento']))
-        cliente.dias_credito = 0  # sin días de crédito en el cliente: los días entre cuotas
-        cliente.save()
-        form = VentaForm(data={**base, 'fecha_vencimiento': '', 'dias_entre_cuotas': '45'})
+        form = VentaForm(data={**base, 'fecha_vencimiento': '', 'dias_entre_cuotas': ''})  # vacío: los del cliente
         form.is_valid()
-        self.assertEqual(form.cleaned_data['fecha_vencimiento'], HOY + timedelta(days=45))
+        self.assertEqual(form.cleaned_data['fecha_vencimiento'], HOY + timedelta(days=30))
 
 
 class VersionFabricacionTest(Base):

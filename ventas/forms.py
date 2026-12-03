@@ -87,8 +87,12 @@ class VentaForm(BootstrapMixin, forms.ModelForm):
         if not self.instance.pk:
             self.fields['detraccion_pct'].help_text = ('0 = el % y el código del producto, si la factura supera '
                                                        'S/ 700 (Productos › Detracción)')
-        for campo in ('cuotas', 'dias_entre_cuotas'):  # opcionales: vacío = 1 cuota / 30 días
+        for campo in ('cuotas', 'dias_entre_cuotas'):  # opcionales: vacío = 1 cuota / días del cliente (o 30)
             self.fields[campo].required = False
+        # v1.117.54: al crédito el vencimiento lo calcula el sistema (emisión + días entre cuotas)
+        self.fields['cuotas'].help_text = 'Al crédito: cuotas iguales; la primera vence en la fecha de vencimiento'
+        self.fields['dias_entre_cuotas'].help_text = 'Vacío = días de crédito del cliente (o 30)'
+        self.fields['fecha_vencimiento'].help_text = 'Al crédito se propone la emisión + días entre cuotas; se puede cambiar'
         self.series = Serie.objects.filter(activo=True, tipo__in=['01', '03', '07', '08', '12', '00'])
         if self.instance.pk:
             # no se renumeran comprobantes emitidos
@@ -109,7 +113,9 @@ class VentaForm(BootstrapMixin, forms.ModelForm):
         # VEN-18: el número de cuotas en una variable (add_error quita el campo de cleaned_data: antes daba error 500)
         escrito = data.get('cuotas')
         cuotas = escrito or 1
-        dias_cuotas = data.get('dias_entre_cuotas') or 30
+        # v1.117.54: vacío = los días de crédito del cliente (o 30)
+        dias_cuotas = data.get('dias_entre_cuotas') or (
+            data['tercero'].dias_credito if data.get('tercero') else 0) or 30
         data['cuotas'], data['dias_entre_cuotas'] = cuotas, dias_cuotas
         if escrito == 0 and data.get('forma_pago') == 'CREDITO':
             self.add_error('cuotas', 'Una venta al crédito tiene al menos 1 cuota.')
@@ -121,19 +127,15 @@ class VentaForm(BootstrapMixin, forms.ModelForm):
             self.add_error('dias_entre_cuotas', 'Entre 1 y 365 días.')
         emision, vence = data.get('fecha_emision'), data.get('fecha_vencimiento')
         if data.get('forma_pago') == 'CREDITO' and emision:
-            if not vence:  # vacío: emisión + días de crédito del cliente (o los días entre cuotas)
+            if not vence:  # v1.117.54: vacío = emisión + días entre cuotas (antes, los días de crédito del cliente)
                 from datetime import timedelta
-                dias = (data['tercero'].dias_credito if data.get('tercero') else 0) or dias_cuotas
-                data['fecha_vencimiento'] = emision + timedelta(days=dias)
+                data['fecha_vencimiento'] = emision + timedelta(days=dias_cuotas)
                 self.instance.fecha_vencimiento = data['fecha_vencimiento']
             elif vence <= emision:
                 self.add_error('fecha_vencimiento', 'En una venta al crédito el vencimiento debe ser posterior a la '
-                                                    'emisión (déjelo vacío para usar los días de crédito del cliente).')
+                                                    'emisión (déjelo vacío: emisión + días entre cuotas).')
         tipo = data.get('tipo_comprobante')
-        if data.get('forma_pago') == 'CREDITO' and cuotas == 1 and tipo in ('01', '03') and not self.errors:
-            # v1.117.4: con una sola cuota la factura es al contado con su condición de pago (días al vencimiento);
-            # el control de crédito del cliente sigue aplicando porque el vencimiento queda después de la emisión
-            data['forma_pago'] = 'CONTADO'
+        # v1.117.54: la forma de pago se guarda como se eligió (antes, al crédito con 1 cuota pasaba a «Contado»)
         if tipo in ('07', '08') and not data.get('doc_referencia'):
             self.add_error('doc_referencia', 'Indique el comprobante que modifica la nota.')
         if tipo in ('07', '08') and not data.get('motivo_nota'):

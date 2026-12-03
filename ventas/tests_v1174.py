@@ -1,6 +1,5 @@
 """v1.117.4: factura de transporte como la del cliente (Transportes CR). Guías de remisión en la referencia del impreso y
-en el XML, detracción sin decimales, valor referencial sin nota, con 1 cuota la factura sale al contado con su condición
-de pago en días, el impreso no muestra la versión del ERP y centra los encabezados."""
+en el XML, detracción sin decimales, valor referencial sin nota (v1.117.54: con 1 cuota la factura queda al crédito), el impreso no muestra la versión del ERP y centra los encabezados."""
 from datetime import date
 from decimal import Decimal as D
 from unittest.mock import patch
@@ -58,20 +57,30 @@ class FacturaTransporteTest(TestCase):
         v = self.emitir(valor_referencial='0')  # 4% de 11,737.81 = 469.51
         self.assertEqual(v.detraccion_monto, D('470.00'))
 
-    def test_una_cuota_es_contado_con_condicion_de_pago(self):
+    def test_una_cuota_queda_al_credito_y_vence_con_los_dias_entre_cuotas(self):
+        # v1.117.54: antes pasaba a «Contado» y vencía con los 15 días del cliente; ahora se guarda como se eligió y
+        # vacío vence a la emisión + los días entre cuotas (30); una fecha escrita se respeta
         v = self.emitir()
-        self.assertEqual((v.forma_pago, v.fecha_vencimiento, v.condicion_dias), ('CONTADO', date(2026, 11, 14), 15))
-        self.assertEqual(v.cronograma_cuotas, [])
+        self.assertEqual((v.forma_pago, v.fecha_vencimiento, v.cuotas), ('CREDITO', date(2026, 11, 29), 1))
+        self.assertEqual([(n, f) for n, f, _ in v.cronograma_cuotas], [(1, date(2026, 11, 29))])
         xml = sunat_directo.xml_comprobante(v)
         ns = {'cbc': 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2',
               'cac': 'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2'}
-        self.assertEqual(xml.xpath("cac:PaymentTerms[cbc:ID='FormaPago']/cbc:PaymentMeansID/text()", namespaces=ns),
-                         ['Contado'])
-        self.assertEqual(xml.xpath('cbc:DueDate/text()', namespaces=ns), ['2026-11-14'])
-        self.assertEqual(sunat.payload_comprobante(v)['condiciones_de_pago'], 'Contado - 15 días')
-        # con 2 cuotas sigue siendo crédito
-        v = self.emitir(cuotas='2')
-        self.assertEqual((v.forma_pago, len(v.cronograma_cuotas)), ('CREDITO', 2))
+        self.assertEqual(xml.xpath("cac:PaymentTerms[cbc:ID='FormaPago']/cbc:PaymentMeansID/text()", namespaces=ns)[0],
+                         'Credito')
+        self.assertEqual(sunat.payload_comprobante(v)['condiciones_de_pago'], 'Crédito')
+        v = self.emitir(fecha_vencimiento='2026-11-05')
+        self.assertEqual((v.forma_pago, v.fecha_vencimiento), ('CREDITO', date(2026, 11, 5)))
+        # contado se guarda contado
+        v = self.emitir(forma_pago='CONTADO', fecha_vencimiento='2026-10-30')
+        self.assertEqual((v.forma_pago, v.cronograma_cuotas), ('CONTADO', []))
+        # con 2 cuotas, cada 20 días: la primera a los 20 y la segunda a los 40
+        v = self.emitir(cuotas='2', dias_entre_cuotas='20')
+        self.assertEqual([f for _, f, _ in v.cronograma_cuotas], [date(2026, 11, 19), date(2026, 12, 9)])
+
+    def test_dias_entre_cuotas_vacio_toma_los_del_cliente(self):
+        v = self.emitir(dias_entre_cuotas='', fecha_vencimiento='')
+        self.assertEqual((v.dias_entre_cuotas, v.fecha_vencimiento), (15, date(2026, 11, 14)))
 
     def test_una_cuota_sigue_con_el_control_de_credito(self):
         Tercero.objects.filter(pk=self.cli.pk).update(bloqueado_mora=True)
@@ -98,7 +107,6 @@ class FacturaTransporteTest(TestCase):
         self.assertEqual([g['guia_tipo'] for g in sunat.payload_comprobante(v)['guias']], [2, 2, 1])
         r = self.client.get(reverse('ventas:imprimir', args=[v.pk]))
         self.assertContains(r, 'GRE-EG03-00000035, GRE-EG03-00000040, GRE-T005-02721882')
-        self.assertContains(r, 'Condición de pago: 15 días')
         self.assertContains(r, 'Valor referencial: S/ 19,039.13</div>')
         self.assertNotContains(r, 'mayor que el importe')
         self.assertNotContains(r, 'generada por')
