@@ -95,6 +95,16 @@ GUIAS: EG01-3
 
 
 class FormatoTest(Base):
+    def test_linea_cortada_por_el_correo(self):
+        """v1.117.53: Gmail corta la línea larga del RECOJO; la continuación se une a la dirección."""
+        p = pedido.leer_texto('RECOJO: Carret. Panamericana Sur Km. 38, BSF Almacenes del Perú, módulo\n'
+                              'A-01, Punta Hermosa\nCONTACTO: Despachos 987 654 321\n\n'
+                              'ENTREGA: Av. Sánchez Cerro 1250,\nPiura - Piura - Piura\nCANTIDAD: 2\n\nGracias.')
+        [r] = p['recojos']
+        self.assertEqual(r['direccion'], 'Carret. Panamericana Sur Km. 38, BSF Almacenes del Perú, módulo A-01, '
+                                         'Punta Hermosa')
+        self.assertEqual(r['entregas'][0]['direccion'], 'Av. Sánchez Cerro 1250, Piura - Piura - Piura')
+
     def test_lee_varios_recojos_y_entregas(self):
         p = pedido.leer_texto(CUERPO + '\nRECOJO: Panamericana Sur Km 38, Lurín\nENTREGA: Real Plaza, Piura - Piura - '
                                        'Piura\nGUIAS: T003-00015387\nGUIAS: ninguna')
@@ -193,6 +203,15 @@ class CorreoConFormatoTest(Base):
         self.assertEqual(s2.guias.count(), 0)
         self.assertIn(s2, list(rr.pendientes(s2.fecha_recojo)))
         self.assertEqual(Oportunidad_de(s1), 1)
+        # v1.117.53: un correo es una sola oportunidad en el CRM, con sus dos solicitudes y una sola cotización
+        from ventas.models import Cotizacion, Oportunidad
+        s1.refresh_from_db()
+        s2.refresh_from_db()
+        o = Oportunidad.objects.get()
+        self.assertEqual((s1.oportunidad_id, s2.oportunidad_id), (o.pk, o.pk))
+        self.assertEqual(o.nombre, f'Solicitudes de recojo {s1.numero}, {s2.numero}: {s1.cliente.nombre}'[:150])
+        cot = Cotizacion.objects.get(oportunidad=o)
+        self.assertEqual(cot.items.count(), s1.guias.count())  # las guías de la primera (la segunda aún no tiene)
 
     def test_destino_distinto_al_del_pedido_queda_observado(self, _):
         cuerpo = CUERPO.replace('Av. Bolognesi 50, Tacna - Tacna - Tacna', 'Real Plaza, Piura - Piura - Piura')

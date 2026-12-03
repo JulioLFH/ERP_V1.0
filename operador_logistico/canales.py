@@ -120,42 +120,54 @@ def correo_a_solicitud(mensaje):
         from .entrada import procesar_pedido
         solicitudes = procesar_pedido(cliente.tercero, 'CORREO', direccion.lower(), asunto, cuerpo,
                                       _adjuntos(mensaje))
-        for sol in solicitudes:
-            al_crm(sol, 'CORREO', f'{asunto}\n{cuerpo}'.strip(), email=direccion.lower())
+        al_crm(solicitudes, 'CORREO', f'{asunto}\n{cuerpo}'.strip(), email=direccion.lower())
     return solicitudes[0]
 
 
-def al_crm(sol, origen, texto, email='', telefono=''):
-    """v1.117.18: deja la solicitud en el CRM como oportunidad ganada del cliente (origen Correo o WhatsApp),
-    vinculada a la solicitud. Si el mensaje se unió a una solicitud que ya tenía oportunidad, se anota en ella."""
+def al_crm(solicitudes, origen, texto, email='', telefono=''):
+    """v1.117.18: deja las solicitudes en el CRM como oportunidad ganada del cliente (origen Correo o WhatsApp),
+    vinculada a ellas. Si el mensaje se unió a una solicitud que ya tenía oportunidad, se anota en ella.
+    v1.117.53: un mensaje es una sola oportunidad aunque traiga varios RECOJO (antes salía una por solicitud)."""
     from django.utils import timezone
 
     from ventas.models import CambioEtapa, ConfigCRM, Oportunidad
+
+    from .cotizacion import al_cargar_guia, cotizacion_de, crear_borrador
+    if not isinstance(solicitudes, (list, tuple)):
+        solicitudes = [solicitudes]
     medio = dict(Oportunidad.ORIGENES).get(origen, origen).lower()
-    if sol.oportunidad_id:
+    o, anotadas = None, set()
+    for sol in solicitudes:
+        if not sol.oportunidad_id:
+            continue
         o = sol.oportunidad
-        o.notas = f'{o.notas}\n---\nOtro mensaje por {medio}:\n{texto}'.strip()[:10000]
-        o.save(update_fields=['notas'])
-        from .cotizacion import al_cargar_guia, cotizacion_de, crear_borrador
+        if o.pk not in anotadas:
+            anotadas.add(o.pk)
+            o.notas = f'{o.notas}\n---\nOtro mensaje por {medio}:\n{texto}'.strip()[:10000]
+            o.save(update_fields=['notas'])
         if cotizacion_de(sol) is None:
             crear_borrador(sol, o)
         else:
             for g in sol.guias.all():
                 al_cargar_guia(g)
+    nuevas = [s for s in solicitudes if not s.oportunidad_id]
+    if not nuevas:
         return o
     hoy = timezone.localdate()
+    numeros = ', '.join(s.numero for s in nuevas)
+    titulo = f'Solicitud de recojo {numeros}' if len(nuevas) == 1 else f'Solicitudes de recojo {numeros}'
+    primera = nuevas[0]
     o = Oportunidad.objects.create(
-        nombre=f'Solicitud de recojo {sol.numero}: {sol.cliente.nombre}'[:150], tercero=sol.cliente,
-        contacto=(sol.contacto or '')[:120], email=email[:254], telefono=telefono[:40], etapa='GANADA',
+        nombre=f'{titulo}: {primera.cliente.nombre}'[:150], tercero=primera.cliente,
+        contacto=(primera.contacto or '')[:120], email=email[:254], telefono=telefono[:40], etapa='GANADA',
         fecha_cierre=hoy, origen=origen, responsable=ConfigCRM.actual().responsable_web,
-        notas=f'{texto}\n(Recibida por {medio}: creó la solicitud de recojo {sol.numero} del operador logístico)'
-        .strip()[:10000])
+        notas=f'{texto}\n(Recibida por {medio}: creó {titulo.lower()} del operador logístico)'.strip()[:10000])
     Oportunidad.objects.filter(pk=o.pk).update(cerrada_en=hoy)
     CambioEtapa.objects.create(oportunidad=o, de='', a='GANADA')
-    sol.oportunidad = o
-    sol.save(update_fields=['oportunidad'])
-    from .cotizacion import crear_borrador  # v1.117.21: con su cotización en borrador, una línea por guía
-    crear_borrador(sol, o)
+    for sol in nuevas:
+        sol.oportunidad = o
+        sol.save(update_fields=['oportunidad'])
+    crear_borrador(primera, o)  # v1.117.21: con su cotización en borrador, una línea por guía (de todas)
     return o
 
 
@@ -198,5 +210,5 @@ def whatsapp_a_solicitud(mensaje):
             if aviso:
                 sol.avisos = '\n'.join(filter(None, [sol.avisos, aviso]))[:5000]
                 sol.save(update_fields=['avisos'])
-            al_crm(sol, 'WHATSAPP', texto or aviso or '(mensaje sin texto)', telefono=f'+{telefono.lstrip("+")}')
+        al_crm(solicitudes, 'WHATSAPP', texto or aviso or '(mensaje sin texto)', telefono=f'+{telefono.lstrip("+")}')
     return solicitudes[0]

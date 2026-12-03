@@ -115,12 +115,26 @@ def _numero(texto):
     return int(n.group()) if n else None
 
 
+def _unir_cortadas(texto):
+    """v1.117.53: Gmail y otros cortan las líneas largas (unos 76 caracteres): la línea sin etiqueta que sigue, sin
+    línea en blanco, a una RECOJO o ENTREGA es la continuación de su dirección («…módulo» + «A-01, Punta Hermosa»)."""
+    salida = []
+    for linea in (texto or '').splitlines():
+        previa = salida[-1] if salida else ''
+        m = LINEA.match(previa) if previa.strip() else None
+        if linea.strip() and m and not LINEA.match(linea) and _clave(m.group(1)) in ('RECOJO', 'ENTREGA'):
+            salida[-1] = f'{previa.rstrip()} {linea.strip()}'
+        else:
+            salida.append(linea)
+    return salida
+
+
 def leer_texto(texto):
     """{'recojos': [...], 'errores': [...]} del cuerpo del mensaje. Sin ninguna línea RECOJO/ENTREGA: recojos vacío."""
     from .servicios import _fecha_texto
     recojos, errores = [], []
     recojo = entrega = None
-    for numero, linea in enumerate((texto or '').splitlines(), 1):
+    for numero, linea in enumerate(_unir_cortadas(texto), 1):
         m = LINEA.match(linea)
         if not m:
             continue

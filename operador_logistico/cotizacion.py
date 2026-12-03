@@ -56,15 +56,26 @@ def crear_borrador(sol, oportunidad):
         from core.models import Serie
         serie, numero = Serie.siguiente('COT', 'CT01')  # la misma serie que la pantalla de Ventas
         cliente = sol.cliente
+        sols = _del_mensaje(sol)
+        cual = (f'de la solicitud de recojo {sol.numero}' if len(sols) == 1 else
+                f'de las solicitudes de recojo {", ".join(s.numero for s in sols)}')
         cot = Cotizacion.objects.create(
             tipo='COT', numero=f'{serie}-{numero}', tercero=cliente, oportunidad=oportunidad,
             condicion_pago=f'Crédito {cliente.dias_credito} días' if cliente.dias_credito else 'Contado',
-            glosa=(f'Borrador de la solicitud de recojo {sol.numero} ({sol.get_canal_display().lower()}): '
+            glosa=(f'Borrador {cual} ({sol.get_canal_display().lower()}): '
                    f'complete el precio de cada línea antes de enviarla.'))
         oportunidad.cotizacion = cot
         oportunidad.save(update_fields=['cotizacion'])
     completar(cot, sol)
     return cot
+
+
+def _del_mensaje(sol):
+    """v1.117.53: las solicitudes que comparten la oportunidad (un mensaje con varios RECOJO) comparten también la
+    cotización: sus líneas son las guías de todas."""
+    if not sol.oportunidad_id:
+        return [sol]
+    return list(type(sol).objects.filter(oportunidad_id=sol.oportunidad_id).order_by('pk')) or [sol]
 
 
 def completar(cot, sol):
@@ -75,7 +86,9 @@ def completar(cot, sol):
         return cot
     lineas = {i.descripcion.split(' · ')[1] if ' · ' in i.descripcion else i.descripcion: i
               for i in cot.items.all()}
-    guias = list(sol.guias.order_by('serie', 'numero', 'pk'))
+    sols = _del_mensaje(sol)
+    from .models import GuiaCliente
+    guias = list(GuiaCliente.objects.filter(solicitud__in=sols).order_by('solicitud_id', 'serie', 'numero', 'pk'))
     cambio = False
     numeros = {f'{PREFIJO}{g.numero_completo}' for g in guias}
     for clave, linea in list(lineas.items()):  # v1.117.34: la de una guía que ya no está (sin precio) sale
@@ -98,8 +111,11 @@ def completar(cot, sol):
             i.delete()
         cambio = True
     if not guias and not cot.items.exists():
-        bultos = f' ({sol.bultos} bultos indicados)' if sol.bultos else ''
-        CotizacionItem.objects.create(documento=cot, descripcion=f'{GENERICA} · solicitud {sol.numero}{bultos}'[:250],
+        total = sum(s.bultos or 0 for s in sols)
+        bultos = f' ({total} bultos indicados)' if total else ''
+        cuales = (f'solicitud {sol.numero}' if len(sols) == 1 else
+                  f'solicitudes {", ".join(s.numero for s in sols)}')
+        CotizacionItem.objects.create(documento=cot, descripcion=f'{GENERICA} · {cuales}{bultos}'[:250],
                                       cantidad=Decimal('1'))
         cambio = True
     if cambio:

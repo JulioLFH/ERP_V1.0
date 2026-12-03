@@ -3,6 +3,10 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.53 — 02/12/2026 · Operador logístico: un correo es una sola oportunidad en el CRM
+- **Pedidos por correo o WhatsApp con varios RECOJO:** cada RECOJO sigue siendo su propia solicitud de recojo, pero en el CRM queda **una sola oportunidad** por mensaje («Solicitudes de recojo SR-…, SR-…: cliente»), con una sola cotización en borrador que reúne las guías de todas. Antes salía una oportunidad por cada solicitud.
+- **Líneas cortadas por el correo:** si Gmail u otro programa parte en dos la línea RECOJO o ENTREGA, se vuelve a unir antes de leerla (antes el pedido quedaba en observación por dirección incompleta).
+
 ## v1.117.52 — 02/12/2026 · Operador logístico: el ubigeo escrito se guarda
 - **Agencias de envío:** lo escrito en la casilla **Ubigeo** manda sobre las listas (antes, si el código no estaba completo, se guardaba el distrito de la lista sin avisar).
 - Si se escriben 5 números (por ejemplo **15033**, que es el **código postal** de La Victoria) no deja guardar y avisa que el ubigeo tiene 6 números (La Victoria es **150115**). La casilla vacía muestra «6 números» en vez de un código de ejemplo que parecía ya escrito.
