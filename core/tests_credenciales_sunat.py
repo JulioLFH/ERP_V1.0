@@ -110,3 +110,28 @@ class LlaveDeLaInstalacionTest(TestCase):
             with patch.object(sp, '_ENV', {'SECRET_KEY': 'llave-de-la-instalacion'}):
                 self.assertEqual(sp._llave_instalacion(), 'llave-de-la-instalacion')
         importlib.reload  # noqa: B018 (no se recarga el módulo: solo se prueba la función)
+
+
+class AplicarParaTodosTest(Base):
+    """v1.117.55: la casilla «Aplicar para todos» del SIRE copia su client_id y client_secret a API SUNAT y Guías."""
+
+    def test_con_el_secreto_escrito(self):
+        r = self.enviar(sire_client_id='id-uno', sire_client_secret='sec-uno', sire_aplicar_todos='on')
+        self.assertEqual(r.status_code, 302)
+        e, f = Empresa.actual(), FacturacionConfig.actual()
+        self.assertEqual((e.sunat_client_id, e.sunat_client_secret), ('id-uno', 'sec-uno'))
+        self.assertEqual((f.gre_client_id, descifrar(f.gre_client_secret)), ('id-uno', 'sec-uno'))
+        self.assertContains(self.client.get(self.url), 'Aplicar para todos')
+
+    def test_con_el_secreto_ya_guardado(self):
+        self.enviar(sire_client_id='id-dos', sire_client_secret='sec-dos', sunat_client_id='otro',
+                    sunat_client_secret='otro-sec')
+        self.enviar(sire_client_id='id-dos', sunat_client_id='otro', sire_aplicar_todos='on')
+        e, f = Empresa.actual(), FacturacionConfig.actual()
+        self.assertEqual((e.sunat_client_id, e.sunat_client_secret), ('id-dos', 'sec-dos'))
+        self.assertEqual((f.gre_client_id, descifrar(f.gre_client_secret)), ('id-dos', 'sec-dos'))
+
+    def test_sin_secreto_avisa_y_no_cambia_nada(self):
+        r = self.enviar(sire_client_id='id-tres', sunat_client_id='api', sire_aplicar_todos='on')
+        self.assertContains(r, 'debe tener client_id y client_secret')
+        self.assertEqual(Empresa.actual().sunat_client_id, '')

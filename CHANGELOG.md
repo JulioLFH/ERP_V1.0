@@ -3,6 +3,11 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.55 — 03/12/2026 · Ventas: el correo del comprobante adjunta la factura; credenciales de SUNAT «Aplicar para todos»
+- **Enviar por correo** adjunta la factura en **PDF** (la misma representación impresa del ERP, con logo, QR y cuotas), el **XML** firmado y el **CDR** de SUNAT. Antes, con facturación directa a SUNAT (sin OSE), el correo salía sin adjuntos porque solo se tomaban los archivos del OSE.
+- Con OSE (Nubefact) se sigue usando su PDF. Si el PDF no se puede generar en el servidor, el correo sale igual con el XML y el CDR.
+- **Ajustes › Credenciales SUNAT y SIRE**: en el bloque del SIRE, la casilla **«Aplicar para todos»** copia su client_id y client_secret (el escrito o el ya guardado) a «API SUNAT (consulta de validez)» y a «Guías de remisión». Los usuarios SOL de cada servicio no cambian.
+
 ## v1.117.54 — 03/12/2026 · Ventas: vencimiento con los días entre cuotas y la forma de pago como se eligió
 - **Vencimiento de la factura al crédito** = fecha de emisión + **días entre cuotas**. Se propone solo al cambiar la emisión o los días y se puede cambiar a mano; si queda vacío, se calcula al guardar. Antes se usaban los días de crédito del cliente.
 - **Días entre cuotas**: al elegir el cliente se proponen sus días de crédito; vacío = los del cliente (o 30). Con varias cuotas, cada una vence esos días después de la anterior.

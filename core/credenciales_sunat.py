@@ -81,10 +81,31 @@ class CredencialesForm(forms.Form):
                     self.fields[f'{clave}__borrar'] = forms.BooleanField(
                         label=f'Borrar {titulo.lower()} guardada', required=False,
                         widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}))
+        # v1.117.55: un mismo client_id / client_secret de SUNAT sirve para el SIRE, la consulta de validez y las guías
+        self.fields['sire_aplicar_todos'] = forms.BooleanField(
+            label='Aplicar para todos: usar este client_id y client_secret también en API SUNAT y en Guías',
+            required=False, widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}))
         self.order_fields([n for c in CAMPOS for n in (c[0], f'{c[0]}__borrar')])
 
+    def clean(self):
+        datos = super().clean()
+        if not datos.get('sire_aplicar_todos'):
+            return datos
+        empresa = self.objetos['empresa']
+        cid = (datos.get('sire_client_id') or '').strip()
+        secreto = (datos.get('sire_client_secret') or '').strip()
+        if not secreto and not datos.get('sire_client_secret__borrar') and                 estado(empresa.sire_client_secret or '', 'campo_cifrado') == 'guardada':
+            secreto = empresa.sire_client_secret  # el guardado (se lee descifrado)
+        if not cid or not secreto:
+            raise forms.ValidationError('Para «Aplicar para todos» el SIRE debe tener client_id y client_secret '
+                                        '(escriba el client_secret si no está guardado).')
+        for destino in ('sunat', 'gre'):  # se guardan como si se hubieran escrito en cada casilla
+            datos[f'{destino}_client_id'], datos[f'{destino}_client_secret'] = cid, secreto
+            datos[f'{destino}_client_secret__borrar'] = False
+        return datos
+
     def grupos(self):
-        """Para la plantilla: [(título, ayuda, [(campo, campo_borrar, estado)])]."""
+        """Para la plantilla: [(título, ayuda, [(campo, campo_borrar, estado)], casilla extra o None)]."""
         salida = []
         for titulo, ayuda, campos in GRUPOS:
             filas = []
@@ -92,7 +113,8 @@ class CredencialesForm(forms.Form):
                 est = None if tipo == 'texto' else estado(getattr(self.objetos[modelo], campo) or '', tipo)
                 filas.append((self[clave], self[f'{clave}__borrar'] if f'{clave}__borrar' in self.fields else None,
                               est))
-            salida.append((titulo, ayuda, filas))
+            extra = self['sire_aplicar_todos'] if campos[0][0] == 'sire_usuario_sol' else None
+            salida.append((titulo, ayuda, filas, extra))
         return salida
 
     def guardar(self, usuario=None):

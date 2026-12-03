@@ -6,7 +6,7 @@
 <form method="post" autocomplete="off">{% csrf_token %}
   {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
   <div class="row g-3">
-    {% for titulo, ayuda, filas in form.grupos %}
+    {% for titulo, ayuda, filas, extra in form.grupos %}
     <div class="col-lg-6"><div class="card h-100">
       <div class="card-header"><i class="bi bi-key"></i> {{ titulo }}</div>
       <div class="card-body">
@@ -24,6 +24,8 @@
           {% if borrar %}<div class="form-check mt-1">{{ borrar }} <label class="form-check-label small text-danger" for="{{ borrar.id_for_label }}">{{ borrar.label }}</label></div>{% endif %}
         </div>
         {% endfor %}
+        {% if extra %}<div class="form-check border-top pt-2">{{ extra }} <label class="form-check-label small fw-semibold" for="{{ extra.id_for_label }}">{{ extra.label }}</label>
+          <div class="form-text">Copia el client_id y el client_secret del SIRE (el escrito o el guardado) a «API SUNAT» y «Guías de remisión». Los usuarios SOL no cambian.</div></div>{% endif %}
       </div>
     </div></div>
     {% endfor %}
