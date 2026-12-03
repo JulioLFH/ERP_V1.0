@@ -2,7 +2,7 @@ from django.contrib.auth import views as auth_views
 from django.contrib.messages.views import SuccessMessageMixin
 from django.urls import path, reverse_lazy
 
-from . import (alertas, credenciales_sunat, inventario, listas, libros_inventario, lotes, manuales, monitoreo, opciones, sustentos, usuarios,
+from . import (alertas, progreso, credenciales_sunat, inventario, listas, libros_inventario, lotes, manuales, monitoreo, opciones, sustentos, usuarios,
                instalacion, sso, validacion, views, views_acceso_ip, views_api, views_aprobaciones, views_cliente,
                views_cronograma, views_empresa, views_grupo, views_plataforma, views_ruc, views_sire)
 
@@ -73,6 +73,7 @@ urlpatterns = [
     path('ajustes/credenciales-sunat/', credenciales_sunat.credenciales, name='credenciales_sunat'),
     path('tipo-cambio/', views.tipos_cambio, name='tipos_cambio'),
     path('tipo-cambio/api/', views.tipo_cambio_api, name='tipo_cambio_api'),
+    path('progreso/<str:ident>/', progreso.consultar, name='progreso'),
     path('buscar/', views.buscar, name='buscar'),
     path('terceros/', views.TerceroLista.as_view(), name='terceros'),
     path('terceros/nuevo/', views.TerceroNuevo.as_view(), name='tercero_nuevo'),

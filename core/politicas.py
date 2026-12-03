@@ -30,7 +30,7 @@ RUTAS_SEGURIDAD = {'logout', 'login', 'login_2fa', 'seguridad', 'cambiar_clave',
                    'cambiar_empresa', 'alertas_json', 'tipo_cambio_api', 'recuperar', 'recuperar_confirmar',
                    'recuperar_listo'}
 # consultas automáticas de la pantalla: no cuentan como actividad del usuario
-RUTAS_SIN_ACTIVIDAD = {'alertas_json', 'salud', 'tipo_cambio_api'}
+RUTAS_SIN_ACTIVIDAD = {'alertas_json', 'salud', 'tipo_cambio_api', 'progreso'}
 
 COOKIE_EQUIPO = 'ceiba_equipo'
 

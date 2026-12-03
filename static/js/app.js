@@ -800,6 +800,142 @@ document.querySelectorAll('input[data-ver-numero]').forEach((inp) => {
   const aviso = document.getElementById('cargando');
   if (!aviso) return;
   const texto = aviso.querySelector('.cargando-texto');
+
+  // v1.117.56: 3 puntitos con las etapas del guardado (1 envío a la base, 2 confirmación de la base, 3 todo OK).
+  // Grises al inicio, verdes al cumplirse y rojos si esa etapa falla o tarda más de DEMORA. Un panel abajo a la
+  // derecha los muestra con los tiempos y queda al menos 45 s (también en la página que se abre después de guardar).
+  const PROGRESO = 'ceiba_progreso', DEMORA = 5000, DURA = 45000;
+  const ETAPAS = ['Envío a la base', 'Confirmación de la base', 'Todo OK'];
+  const urlProgreso = (id) => (window.ERP_PROGRESO_URL || '/progreso/ID/').replace('ID', encodeURIComponent(id));
+  const borrarCookieProgreso = () => { document.cookie = PROGRESO + '=; max-age=0; path=/'; };
+  const leerProgreso = () => { try { return JSON.parse(sessionStorage.getItem(PROGRESO) || 'null'); } catch (e) { return null; } };
+  const guardarProgreso = (st) => { try { sessionStorage.setItem(PROGRESO, JSON.stringify(st)); } catch (e) { /* privado */ } };
+  let progreso = null, sondeo = null, cierre = null;
+  const segundos = (ms) => (ms < 1000 ? Math.max(0, Math.round(ms)) + ' ms'
+    : (ms / 1000).toLocaleString('es-PE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' s');
+
+  function evaluar(st) {
+    const d = st.d || {}, ahora = Date.now(), v = st.visto || {};
+    const fin = d.fin && (st.cargado || d.error || d.sin_cambios);
+    const puntos = [], tiempos = [];
+    for (let k = 1; k <= 3; k++) {
+      let color = 'gris', ms = null;
+      const desde = k === 1 ? st.inicio : v[k - 1];
+      if (d.error === k) { color = 'rojo'; ms = (d.t3 || 0) - (k === 1 ? 0 : k === 2 ? d.t1 || 0 : d.t2 || d.t1 || 0); }
+      else if (d.error && d.error < k) color = 'gris';
+      else if (d.sin_cambios && k < 3) color = 'neutro';
+      else if ((k < 3 && d.etapa >= k) || (k === 3 && fin && d.etapa === 3)) {
+        if (k === 1) ms = d.t1;
+        else if (k === 2) ms = (d.t2 || d.t1 || 0) - (d.t1 || 0);
+        else ms = st.cargado ? st.cargado - st.inicio - (d.t2 || d.t1 || 0) : (d.t3 || 0) - (d.t2 || d.t1 || 0);
+        color = ms > DEMORA ? 'rojo' : 'verde';
+      } else if (desde && !fin) {  // etapa en curso
+        ms = ahora - desde;
+        color = ms > DEMORA ? 'rojo' : 'gris actual';
+      }
+      puntos.push(color); tiempos.push(ms);
+    }
+    let nota = d.motivo || '';
+    if (!nota && d.sin_cambios) nota = 'No hubo cambios que guardar en la base.';
+    if (!nota && d.desconocido && ahora - st.inicio > DEMORA) nota = 'Sin noticias del servidor todavía.';
+    if (!nota && puntos.includes('rojo')) nota = 'Demora en la etapa en rojo (más de ' + DEMORA / 1000 + ' s).';
+    return { puntos, tiempos, nota, fin };
+  }
+
+  function pintarPuntos(caja, ev) {
+    caja.innerHTML = ev.puntos.map((c, i) => '<i class="etapa-punto ' + c + '" title="' + (i + 1) + '. ' + ETAPAS[i] +
+      '"></i>').join('');
+  }
+
+  function panelProgreso() {
+    let p = document.getElementById('progreso-panel');
+    if (p) return p;
+    p = document.createElement('div');
+    p.id = 'progreso-panel';
+    p.className = 'progreso-panel d-print-none';
+    p.setAttribute('role', 'status');
+    p.innerHTML = '<div class="d-flex align-items-center gap-2"><strong class="progreso-titulo"></strong>' +
+      '<span class="etapas"></span><button type="button" class="btn-close btn-close-sm ms-auto" aria-label="Cerrar">' +
+      '</button></div><ol class="progreso-lista"></ol><div class="progreso-nota"></div>';
+    p.querySelector('.btn-close').addEventListener('click', () => terminarProgreso());
+    document.body.appendChild(p);
+    return p;
+  }
+
+  function pintarProgreso() {
+    const st = progreso;
+    if (!st) return;
+    const ev = evaluar(st);
+    const p = panelProgreso();
+    p.querySelector('.progreso-titulo').textContent = !ev.fin ? (st.texto || 'Procesando…')
+      : ev.puntos.includes('rojo') ? 'Revise la etapa en rojo' : 'Listo';
+    pintarPuntos(p.querySelector('.etapas'), ev);
+    p.querySelector('.progreso-lista').innerHTML = ETAPAS.map((t, i) => '<li><i class="etapa-punto ' + ev.puntos[i] +
+      '"></i> ' + t + '<span class="ms-auto">' + (ev.tiempos[i] == null ? '' : segundos(ev.tiempos[i])) + '</span></li>').join('');
+    const nota = p.querySelector('.progreso-nota');
+    nota.textContent = ev.nota;
+    nota.hidden = !ev.nota;
+    const enAviso = aviso.querySelector('.etapas');
+    if (enAviso) { pintarPuntos(enAviso, ev); enAviso.hidden = false; }
+    return ev;
+  }
+
+  function sondear() {
+    clearTimeout(sondeo);
+    const st = progreso;
+    if (!st) return;
+    fetch(urlProgreso(st.id), { credentials: 'same-origin', cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((d) => {
+        if (progreso !== st) return;
+        if (d) {
+          st.d = d;
+          st.visto = st.visto || {};
+          for (let k = 1; k <= 3; k++) if (d.etapa >= k && !st.visto[k]) st.visto[k] = Date.now();
+          guardarProgreso(st);
+        }
+        const ev = pintarProgreso();
+        if (!(ev && ev.fin) && Date.now() - st.inicio < DURA * 2) sondeo = setTimeout(sondear, 600);
+      });
+  }
+
+  function terminarProgreso() {
+    clearTimeout(sondeo); clearTimeout(cierre);
+    progreso = null;
+    try { sessionStorage.removeItem(PROGRESO); } catch (e) { /* privado */ }
+    const p = document.getElementById('progreso-panel');
+    if (p) p.remove();
+  }
+
+  function seguirProgreso(st) {
+    progreso = st;
+    pintarProgreso();
+    sondear();
+    clearInterval(cierre);
+    cierre = setInterval(() => {  // refresca los segundos de la etapa en curso y cierra a los 45 s
+      if (!progreso) return clearInterval(cierre);
+      const ev = pintarProgreso();
+      if (Date.now() - progreso.inicio >= DURA && ev && ev.fin) terminarProgreso();
+    }, 500);
+  }
+
+  function iniciarProgreso(texto) {
+    const id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+      : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+    document.cookie = PROGRESO + '=' + id + '; max-age=120; path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+    const st = { id, inicio: Date.now(), texto, visto: {} };
+    guardarProgreso(st);
+    seguirProgreso(st);
+  }
+
+  // al abrir la página siguiente (o volver con el mismo formulario): el 3.er puntito se completa al cargar
+  borrarCookieProgreso();
+  (function () {
+    const st = leerProgreso();
+    if (!st || !st.id || Date.now() - st.inicio > DURA * 2) { if (st) terminarProgreso(); return; }
+    if (!st.cargado) { st.cargado = Date.now(); guardarProgreso(st); }
+    seguirProgreso(st);
+  })();
   let timer = null;
   const esDescarga = (url) => /[?&](formato|descargar|plantilla|solicitud)=|\/(imprimir|boletas|plame|afp|voucher|archivo|plantilla|excel|csv|exportar|descargar)\b|\.(pdf|xlsx|xls|csv|zip|txt|xml)(\?|$)/i.test(url || '');
   // respaldo para cualquier otra descarga: el servidor responde los archivos con la marca «ceiba_descarga» y, mientras
@@ -817,12 +953,16 @@ document.querySelectorAll('input[data-ver-numero]').forEach((inp) => {
     clearTimeout(timer);
     borrarMarca();
     timer = setTimeout(() => { texto.textContent = mensaje; aviso.hidden = false; }, 250);
+    const enAviso = aviso.querySelector('.etapas');
+    if (enAviso && !progreso) enAviso.hidden = true;
     vigilarDescarga();
   }
   function ocultar() {
     clearTimeout(timer);
     clearInterval(vigia);
     aviso.hidden = true;
+    borrarCookieProgreso();
+    if (progreso && !progreso.cargado) { progreso.cargado = Date.now(); guardarProgreso(progreso); sondear(); }
     document.querySelectorAll('form[data-enviado]').forEach((f) => f.removeAttribute('data-enviado'));
     document.querySelectorAll('[data-enviando]').forEach((b) => {
       b.disabled = false;
@@ -852,6 +992,7 @@ document.querySelectorAll('input[data-ver-numero]').forEach((inp) => {
     if (post && f.dataset.enviado) { e.preventDefault(); return; }
     if (post) f.dataset.enviado = '1';
     const enviando = (boton && boton.dataset.textoEnviando) || f.dataset.textoEnviando || 'Procesando…';
+    if (post) iniciarProgreso(enviando);
     mostrar(post ? enviando : 'Cargando…');
     if (post && boton) {
       // se deshabilita después de enviar (si se deshabilita antes, su name/value no viaja en el formulario)

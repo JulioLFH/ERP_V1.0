@@ -14,7 +14,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Versión visible en el menú del usuario; actualizarla junto con CHANGELOG.md y la etiqueta de git
 ERP_NOMBRE = 'Ceiba ERP'
-ERP_VERSION = '1.117.55'
+ERP_VERSION = '1.117.56'
 # franja arriba de todas las pantallas (p. ej. «Base de datos de prueba» en el ERP de pruebas); vacío = sin franja
 ERP_AVISO = os.environ.get('ERP_AVISO', '').strip()[:120]
 
@@ -72,6 +72,7 @@ MIDDLEWARE = [
     'core.acceso_ip.ControlIpMiddleware',  # solo las IP permitidas (si el control está activo) y registro de intentos
     'django.contrib.sessions.middleware.SessionMiddleware',
     'erp.empresas.EmpresaMiddleware',  # multiempresa: activa la base de la empresa de la sesión
+    'core.progreso.ProgresoMiddleware',  # v1.117.56: etapas del guardado (los 3 puntitos de «Procesando…»)
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
