@@ -3,6 +3,12 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.57 — 03/12/2026 · Más rápido con la base de datos en otro servidor (pool de conexiones)
+- **Causa de la lentitud**: con la base en otro servidor, cada pedido abría una conexión nueva (red + SSL + usuario), unos **70 ms cada vez**, y guardar son dos pedidos (el envío y la página que se abre después). Guardar en sí tomaba unos 30 ms.
+- Ahora cada proceso del servidor **reutiliza las conexiones ya abiertas** (pool): queda 1 abierta por base, sube hasta 6 si hay varios pedidos a la vez y las que sobran se cierran a los 5 minutos sin uso, así no se agota el límite de conexiones del servidor de base de datos.
+- Medido contra la base de administracion-ceiba: el tablero bajó de **184 ms a 55 ms** y la lista de clientes de **100 ms a 26 ms** por pedido.
+- Al actualizar se instala la librería del pool (`psycopg[pool]`). Si faltara, el sistema sigue funcionando como antes. `PG_POOL=0` lo desactiva y `PG_POOL_MAX` cambia el máximo.
+
 ## v1.117.56 — 03/12/2026 · Guardado: 3 puntitos que muestran en qué etapa se demora o falla
 - Al guardar (cualquier formulario), junto a **«Procesando…»** aparecen **3 puntitos grises** y un panel abajo a la derecha: **1** se pone verde cuando el servidor envía el cambio a la base de datos, **2** cuando la base lo confirma y **3** cuando todo terminó bien (la página siguiente cargó).
 - Un puntito se pone **rojo** si esa etapa falla o tarda más de 5 segundos, con el motivo (por ejemplo «el formulario volvió con observaciones» o «la base no confirmó los cambios»). El panel muestra el tiempo de cada etapa y queda visible **al menos 45 segundos**, también en la página que se abre después de guardar; se puede cerrar con la ×.

@@ -63,6 +63,29 @@ _CONEXION = {
                                                      else 0)),
     'CONN_HEALTH_CHECKS': True,
 }
+
+
+def _pool():
+    """v1.117.57: con la base en otro servidor, abrir la conexión (red + SSL + usuario) tomaba ~70 ms en CADA pedido
+    (y guardar son dos: el envío y la página que se abre después), mientras que guardar en sí tomaba ~30 ms. Un pool
+    por proceso reutiliza las conexiones ya abiertas: se piden prestadas al empezar el pedido y se devuelven al
+    terminar. Queda 1 abierta por base y proceso (min_size), sube hasta PG_POOL_MAX con varios pedidos a la vez y las
+    que sobran se cierran a los 5 minutos sin uso (max_idle), así no se agota max_connections del servidor como con
+    las persistentes por hilo. Antes de prestar una se comprueba que siga viva. PG_POOL=0 lo desactiva."""
+    import sys
+    if (_dato('PG_POOL', '1') == '0' or 'test' in sys.argv[1:2] or _dato('PG_CONN_MAX_AGE')
+            or _CONEXION['HOST'] in ('127.0.0.1', 'localhost')):
+        return None
+    try:
+        import psycopg_pool  # noqa: F401
+    except ImportError:  # librería aún no instalada en el .venv: como antes (una conexión por pedido)
+        return None
+    # la comprobación de que siga viva la agrega Django por CONN_HEALTH_CHECKS
+    return {'min_size': 1, 'max_size': int(_dato('PG_POOL_MAX', '6')), 'max_idle': 300, 'timeout': 30}
+
+
+if _pool():
+    _CONEXION.update(CONN_MAX_AGE=0, OPTIONS={'pool': _pool()})  # con pool, Django exige CONN_MAX_AGE=0
 DATABASES = {'default': {**_CONEXION, 'NAME': _dato('PG_BASE_PRINCIPAL', 'ceiba_principal')},
              # tickets de soporte: base central del mismo servidor, compartida por todas las instalaciones
              'tickets': {**_CONEXION, 'NAME': _dato('TICKETS_BASE', 'ceiba_tickets')}}
