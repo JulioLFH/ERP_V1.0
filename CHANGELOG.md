@@ -3,6 +3,11 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.59 — 04/12/2026 · Empresas del grupo: «Editar» también para los administradores
+- En **Panel del grupo › Empresas y usuarios corporativos**, las filas de los **administradores** de la empresa principal (antes solo con la insignia «Administrador») tienen ahora el botón **«Editar»**: abre su ficha en Ajustes › Usuarios de la principal (datos, contraseña y rol).
+- Si se está trabajando en otra empresa del grupo, primero pasa a la principal y lo avisa, porque allí está el usuario.
+- Un usuario que no es administrador sigue sin poder editar a un administrador.
+
 ## v1.117.58 — 03/12/2026 · «Nuevo cliente» se abre encima del documento, sin salir de la venta
 - En facturas, cotizaciones, pedidos y órdenes de compra, **«Nuevo cliente» / «Nuevo proveedor»** abre la ficha en un **recuadro encima de la misma página** (antes en otra ventana del navegador). Lo ya llenado en el documento no se pierde.
 - Al guardar, el recuadro se cierra solo y el nuevo contacto queda elegido en el documento. **«Volver»** o la **×** cierran el recuadro sin guardar.

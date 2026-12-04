@@ -406,6 +406,20 @@ def corporativo_editar(request, pk):
                       {'motivo': 'Solo un administrador de la empresa principal edita usuarios corporativos.'},
                       status=403)
     User = get_user_model()
+    admin_principal = User.objects.using('default').filter(pk=pk, is_superuser=True, is_active=True).first()
+    if admin_principal is not None:
+        # v1.117.59: un administrador de la principal no tiene módulos ni empresas que elegir (ve todo): su ficha
+        # (datos, contraseña, rol) se edita en Ajustes › Usuarios de la principal. Desde otra empresa se pasa antes
+        # a la principal, porque allí el mismo usuario tiene otro número.
+        if reg.actual() != 'default':
+            try:
+                grupo.entrar(request, 'default')
+            except grupo.ErrorGrupo as exc:
+                messages.error(request, str(exc))
+                return redirect('grupo_empresas')
+            messages.info(request, f'Ahora trabaja en {reg.razon_social("default")}: allí se edita '
+                                   f'{admin_principal.username}.')
+        return redirect('usuario_editar', admin_principal.pk)
     token = reg.activar('default')  # el usuario corporativo y su registro viven en la base principal
     try:
         u = get_object_or_404(User.objects.using('default'), pk=pk, is_superuser=False)

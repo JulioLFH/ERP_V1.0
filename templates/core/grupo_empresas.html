@@ -33,6 +33,7 @@
     <tbody>{% for x in corporativos %}<tr>
       <td>{{ x.u.username }}<div class="text-muted">{{ x.u.get_full_name }} {{ x.u.email }}</div></td>
       <td>{% if x.u.is_superuser %}<span class="badge text-bg-primary">Administrador: todas las empresas y crea empresas</span>
+        <a href="{% url 'grupo_corporativo' x.u.pk %}" class="btn btn-sm btn-primary py-0 ms-2" title="Datos, contraseña y rol: en Ajustes › Usuarios de la empresa principal"><i class="bi bi-pencil"></i> Editar</a>
         {% else %}<form method="post" class="d-flex flex-wrap gap-2 align-items-center">{% csrf_token %}<input type="hidden" name="accion" value="corporativo"><input type="hidden" name="usuario" value="{{ x.u.pk }}">
           <label><input type="checkbox" name="todas" value="1" {% if not x.c or x.c.todas %}checked{% endif %}> Todas</label>
           {% for a, n in empresas_nombres %}<label><input type="checkbox" name="empresas" value="{{ a }}" {% if x.c and a in x.c.empresas %}checked{% endif %}> {{ n }}</label>{% endfor %}
