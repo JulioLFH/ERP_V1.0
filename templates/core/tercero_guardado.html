@@ -14,13 +14,19 @@
 (function () {
   const datos = JSON.parse(document.getElementById('datos-alta').textContent);
   const opener = window.opener && !window.opener.closed ? window.opener : null;
-  if (opener) {
+  const marco = window.parent !== window ? window.parent : null;  // v1.117.58: sobrepuesta en el documento
+  if (marco) {
+    marco.postMessage(datos, window.location.origin);
+    document.getElementById('aviso-ventana').textContent = 'Ya quedó elegido en el documento.';
+  } else if (opener) {
     opener.postMessage(datos, window.location.origin);
     setTimeout(() => window.close(), 600);
   } else {
     document.getElementById('aviso-ventana').textContent = 'Vuelva al documento y elíjalo en la lista.';
   }
-  document.querySelector('[data-cerrar-ventana]').addEventListener('click', () => window.close());
+  document.querySelector('[data-cerrar-ventana]').addEventListener('click', () => {
+    if (marco) marco.postMessage({tipo: 'ceiba:cerrar-alta'}, window.location.origin); else window.close();
+  });
 })();
 </script>
 {% endblock %}

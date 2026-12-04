@@ -1226,8 +1226,9 @@ document.querySelectorAll('input[data-ver-numero]').forEach((inp) => {
   });
 })();
 
-// Alta de un cliente o proveedor sin salir del documento (factura, cotización, OC): «Nuevo cliente» abre la ficha en
-// otra ventana; al guardarla, esa ventana avisa (postMessage) y el selector lo elige. Lo ya llenado no se pierde.
+// Alta de un cliente o proveedor sin salir del documento (factura, cotización, OC): «Nuevo cliente» abre la ficha
+// sobrepuesta en la misma página (v1.117.58; antes en otra ventana); al guardarla, la ficha avisa (postMessage), el
+// selector lo elige y el recuadro se cierra. Lo ya llenado en el documento no se pierde.
 (function () {
   const url = window.ERP_ALTA_TERCERO_URL;
   if (!url) return;  // sin el permiso «Crear y editar clientes y proveedores» no se ofrece
@@ -1239,18 +1240,44 @@ document.querySelectorAll('input[data-ver-numero]').forEach((inp) => {
     const a = document.createElement('a');
     a.href = `${url}?popup=1&tipo=${tipo}&campo=${encodeURIComponent(sel.id)}`;
     a.className = 'small fw-normal ms-2 js-alta-tercero';
-    a.title = 'Se abre en otra ventana: lo que ya llenó en este documento no se pierde';
+    a.title = 'Se abre encima de este documento: lo que ya llenó no se pierde';
     a.innerHTML = `<i class="bi bi-plus-circle"></i> Nuevo ${tipo === 'PROVEEDOR' ? 'proveedor' : 'cliente'}`;
     a.addEventListener('click', (e) => {
       e.preventDefault();
+      if (abrirSobrepuesta(a.href, a.textContent.trim())) return;
       const w = window.open(a.href, 'alta_tercero', 'width=980,height=820,scrollbars=yes,resizable=yes');
       if (w) w.focus();
     });
     label.insertAdjacentElement('afterend', a);
   });
+  let recuadro = null;
+  function abrirSobrepuesta(href, titulo) {
+    if (!window.bootstrap || !bootstrap.Modal) return false;  // sin Bootstrap: en otra ventana, como antes
+    if (!recuadro) {
+      recuadro = document.createElement('div');
+      recuadro.className = 'modal fade';
+      recuadro.id = 'alta-tercero';
+      recuadro.tabIndex = -1;
+      recuadro.innerHTML = '<div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-lg-down">' +
+        '<div class="modal-content"><div class="modal-header py-2"><h2 class="modal-title h6"></h2>' +
+        '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>' +
+        '<div class="modal-body p-0"><iframe class="alta-tercero-marco" title="Nuevo contacto"></iframe></div>' +
+        '</div></div>';
+      document.body.appendChild(recuadro);
+      recuadro.addEventListener('hidden.bs.modal', () => { recuadro.querySelector('iframe').src = 'about:blank'; });
+    }
+    recuadro.querySelector('.modal-title').textContent = titulo;
+    recuadro.querySelector('iframe').src = href;
+    bootstrap.Modal.getOrCreateInstance(recuadro).show();
+    return true;
+  }
+  const cerrarRecuadro = () => { if (recuadro) bootstrap.Modal.getOrCreateInstance(recuadro).hide(); };
   window.addEventListener('message', (e) => {
     const d = e.data;
-    if (e.origin !== window.location.origin || !d || d.tipo !== 'ceiba:tercero' || !d.campo) return;
+    if (e.origin !== window.location.origin || !d) return;
+    if (d.tipo === 'ceiba:cerrar-alta') { cerrarRecuadro(); return; }
+    if (d.tipo !== 'ceiba:tercero' || !d.campo) return;
+    setTimeout(cerrarRecuadro, 700);  // se alcanza a ver «guardado»
     const sel = document.getElementById(d.campo);
     if (!sel || sel.tagName !== 'SELECT') return;
     const v = String(d.id);

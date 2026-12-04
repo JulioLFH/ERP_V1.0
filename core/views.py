@@ -644,6 +644,19 @@ class TerceroNuevo(FormGenerico, CreateView):
     def _en_ventana(self):
         return self.request.GET.get('popup') == '1'
 
+    def dispatch(self, request, *args, **kwargs):
+        respuesta = super().dispatch(request, *args, **kwargs)
+        if self._en_ventana():
+            # v1.117.58: se muestra sobrepuesta dentro del mismo documento (un marco del propio ERP): solo para esta
+            # ficha y solo desde el mismo sitio; el resto del sistema sigue sin poder mostrarse dentro de otra página
+            from django.conf import settings
+            respuesta['X-Frame-Options'] = 'SAMEORIGIN'
+            if settings.CONTENT_SECURITY_POLICY:
+                respuesta['Content-Security-Policy'] = settings.CONTENT_SECURITY_POLICY.replace(
+                    "frame-ancestors 'none'", "frame-ancestors 'self'").replace(
+                    '{nonce}', getattr(request, 'csp_nonce', ''))
+        return respuesta
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx['en_ventana'] = self._en_ventana()

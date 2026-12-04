@@ -12,7 +12,10 @@
     if (imprimir) { e.preventDefault(); window.print(); return; }
     if (t.closest('[data-volver]')) {  // en la ventana de alta (Nuevo cliente desde un documento) cierra la ventana
       e.preventDefault();
-      if (document.body.classList.contains('en-ventana') && window.opener) window.close(); else window.history.back();
+      if (document.body.classList.contains('en-ventana') && window.parent !== window) {  // sobrepuesta: cierra el recuadro
+        window.parent.postMessage({tipo: 'ceiba:cerrar-alta'}, window.location.origin);
+      } else if (document.body.classList.contains('en-ventana') && window.opener) window.close();
+      else window.history.back();
       return;
     }
     // enlaces o casillas con confirmación propia (los botones ya la tienen en app.js)

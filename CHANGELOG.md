@@ -3,6 +3,11 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.58 — 03/12/2026 · «Nuevo cliente» se abre encima del documento, sin salir de la venta
+- En facturas, cotizaciones, pedidos y órdenes de compra, **«Nuevo cliente» / «Nuevo proveedor»** abre la ficha en un **recuadro encima de la misma página** (antes en otra ventana del navegador). Lo ya llenado en el documento no se pierde.
+- Al guardar, el recuadro se cierra solo y el nuevo contacto queda elegido en el documento. **«Volver»** o la **×** cierran el recuadro sin guardar.
+- Solo esa ficha se puede mostrar dentro de otra página, y solo desde el mismo ERP. El resto del sistema sigue sin poder mostrarse dentro de otro sitio.
+
 ## v1.117.57 — 03/12/2026 · Más rápido con la base de datos en otro servidor (pool de conexiones)
 - **Causa de la lentitud**: con la base en otro servidor, cada pedido abría una conexión nueva (red + SSL + usuario), unos **70 ms cada vez**, y guardar son dos pedidos (el envío y la página que se abre después). Guardar en sí tomaba unos 30 ms.
 - Ahora cada proceso del servidor **reutiliza las conexiones ya abiertas** (pool): queda 1 abierta por base, sube hasta 6 si hay varios pedidos a la vez y las que sobran se cierran a los 5 minutos sin uso, así no se agota el límite de conexiones del servidor de base de datos.
