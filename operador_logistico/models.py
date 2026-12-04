@@ -20,6 +20,10 @@ def solo_digitos(texto):
     return re.sub(r'\D', '', texto or '')
 
 
+# v1.117.59: tipos de carga que el operador registra al recoger cada guía (puede haber varios en una guía)
+TIPOS_CARGA = [('SACOS', 'Sacos / paquetes'), ('CAJAS', 'Cajas'), ('TOPPERS', 'Toppers')]
+
+
 def clave_celular(texto):
     """Los celulares se comparan por sus últimos 9 dígitos (con o sin +51, espacios o guiones)."""
     return solo_digitos(texto)[-9:]
@@ -300,6 +304,9 @@ class RutaRecojo(models.Model):
                                   help_text='Con la placa, va a la guía transportista del recojo')
     estado = models.CharField(max_length=8, choices=ESTADOS, default='ARMANDO')
     sugerida = models.BooleanField('Armada por la sugerencia', default=False, editable=False)
+    despacho_en = models.DateTimeField('Confirmada para despacho el', null=True, blank=True)  # v1.117.59
+    despacho_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name='+', verbose_name='Confirmada para despacho por')
     creado = models.DateTimeField(default=timezone.now)
     creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name='+', editable=False)
@@ -470,6 +477,20 @@ class GuiaCliente(models.Model):
     origen_datos = models.CharField('Cargada desde', max_length=6, choices=ORIGENES, default='QR')
     qr_texto = models.TextField('Texto del QR', blank=True)
     entrega_direccion = models.CharField('Dirección de entrega (del pedido)', max_length=250, blank=True)
+    # v1.117.59: lo que el operador recoge (varios tipos por guía) y el punto de llegada de su guía transportista
+    cargas = models.JSONField('Carga recogida', default=list, blank=True,
+                              help_text='[{"tipo": "CAJAS", "cantidad": 3}, …]: tipos de TIPOS_CARGA')
+    grt_llegada_ubigeo = models.CharField('Ubigeo de llegada de la guía transportista', max_length=6, blank=True)
+    grt_llegada_direccion = models.CharField('Llegada de la guía transportista', max_length=250, blank=True,
+                                             help_text='Vacío: la de la guía del cliente')
+    grt_llegada_confirmada_en = models.DateTimeField('Llegada confirmada el', null=True, blank=True)
+    grt_llegada_confirmada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+                                                   blank=True, related_name='+',
+                                                   verbose_name='Llegada confirmada por')
+    # v1.117.59: el operador finaliza su ruta y la confirma para despacho: recién entonces viaja en la guía remitente
+    despacho_listo_en = models.DateTimeField('Confirmada para despacho el', null=True, blank=True)
+    despacho_listo_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+                                           blank=True, related_name='+', verbose_name='Confirmada para despacho por')
     guia_transportista = models.ForeignKey('logistica.GuiaRemision', on_delete=models.SET_NULL, null=True,
                                            blank=True, related_name='guias_cliente_recojo',
                                            verbose_name='Guía transportista del recojo')
@@ -532,6 +553,24 @@ class GuiaCliente(models.Model):
         fila = ubigeo.tabla().get(self.llegada_ubigeo or '')
         if fila:
             self.departamento, self.provincia = fila[0].upper(), fila[1].upper()
+
+    @property
+    def llegada_grt(self):
+        """v1.117.59: (ubigeo, dirección) de llegada de su guía transportista: la confirmada o editada por el
+        operador o administración, o la de la guía del cliente."""
+        return (self.grt_llegada_ubigeo or self.llegada_ubigeo or '',
+                self.grt_llegada_direccion or self.llegada_direccion or '')
+
+    @property
+    def llegada_grt_confirmada(self):
+        return self.grt_llegada_confirmada_en is not None
+
+    @property
+    def texto_cargas(self):
+        """«3 cajas · 2 sacos / paquetes» (v1.117.59)."""
+        nombres = dict(TIPOS_CARGA)
+        return ' · '.join(f'{c.get("cantidad")} {nombres.get(c.get("tipo"), c.get("tipo", "")).lower()}'
+                          for c in self.cargas or [])
 
 
 class BitacoraEstado(models.Model):

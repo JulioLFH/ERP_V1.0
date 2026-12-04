@@ -3,6 +3,14 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.60 — 04/12/2026 · Operador logístico: carga y guía transportista por guía, despacho por ruta y entrega con 4 fotos
+- **Recojo con su carga**: al escanear cada guía el operador elige el tipo de carga (**sacos / paquetes, cajas, toppers**; varios tipos por guía, con su cantidad) y el **peso en kilos**, que viene sugerido de la guía del cliente y se puede cambiar. Los bultos son la suma de las cantidades.
+- **Una guía transportista por cada guía del cliente**, emitida al recoger. Su **punto de llegada** se sugiere de la guía del cliente y se puede editar (en el celular o en la solicitud). Solo se emite cuando alguien **confirma que es correcto** (el operador al recoger o cualquier usuario de administración); sin confirmar queda pendiente en la solicitud. Cada tipo de carga va como una línea de la guía.
+- **Asignación masiva**: en Solicitudes se marcan varias y se asignan juntas a un operador y una fecha.
+- **Finalizar ruta y confirmar para despacho**: el operador (celular) o administración (Rutas) cierra su ruta y lo recogido pasa al consolidado de su departamento y provincia. La **guía de remisión remitente** se emite cuando se quiera, solo con lo confirmado: una ruta sola o varias juntas. Lo no confirmado espera en otro grupo. También se puede confirmar desde el consolidado.
+- **Agente de recepción**: la lista de llegadas muestra la agencia y la sede donde recoger, la guía de envío, cuántas guías y bultos.
+- **Entrega**: dos opciones, **entregado con las 4 fotos de las guías** (obligatorias; el DNI y la firma ya no se piden) o **en custodia** para otra coordinación.
+
 ## v1.117.59 — 04/12/2026 · Empresas del grupo: «Editar» también para los administradores
 - En **Panel del grupo › Empresas y usuarios corporativos**, las filas de los **administradores** de la empresa principal (antes solo con la insignia «Administrador») tienen ahora el botón **«Editar»**: abre su ficha en Ajustes › Usuarios de la principal (datos, contraseña y rol).
 - Si se está trabajando en otra empresa del grupo, primero pasa a la principal y lo avisa, porque allí está el usuario.

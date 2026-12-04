@@ -11,16 +11,15 @@
       <p class="mb-1">Guía <a href="{% url 'logistica:detalle' c.guia.pk %}"><b>{{ c.guia.numero_completo }}</b></a> · {{ c.guia.fecha_traslado|date:'d/m/Y' }} · SUNAT: {{ c.guia.get_estado_sunat_display }}</p>
       <p class="mb-1">Llegada: {{ c.llegada_direccion }} [{{ c.llegada_ubigeo }}]{% if c.agencia_destino %} · {{ c.agencia_destino.nombre }}{% endif %}</p>
       <p class="mb-0 text-muted">Lleva {{ c.guia.relacionados.count }} guía(s) de clientes como documentos relacionados.</p>
-    {% elif c.estado == 'ARMANDO' %}
-      <p class="text-muted">Confirme el grupo para emitir su guía consolidada.</p>
-      {% if planificar %}<form method="post">{% csrf_token %}<input type="hidden" name="accion" value="confirmar"><button class="btn btn-sm btn-success"><i class="bi bi-check2"></i> Confirmar grupo</button></form>{% endif %}
-    {% elif planificar %}
-      <form method="post" class="row g-2">{% csrf_token %}<input type="hidden" name="accion" value="emitir">
+    {% elif planificar and c.abierto %}
+      <p class="mb-2"><b>{{ listas|length }}</b> guía(s) confirmada(s) para despacho{% if esperan %} · <span class="text-warning-emphasis">{{ esperan }} esperan</span> (aún sin recoger o su ruta sin confirmar: van en el siguiente despacho){% endif %}.</p>
+      {% if por_confirmar %}<form method="post" class="mb-2">{% csrf_token %}<input type="hidden" name="accion" value="listas"><button class="btn btn-sm btn-outline-success" data-confirmar="¿Confirmar para despacho las {{ por_confirmar }} guía(s) ya recogidas de este grupo?"><i class="bi bi-check2-all"></i> Confirmar para despacho ({{ por_confirmar }} recogida(s))</button><div class="form-text mt-0">Lo normal es que el operador finalice su ruta en el celular; úselo si no lo hizo.</div></form>{% endif %}
+      {% if listas %}<form method="post" class="row g-2">{% csrf_token %}<input type="hidden" name="accion" value="emitir">
         {% for e in emitir.non_field_errors %}<div class="col-12 alert alert-danger py-1">{{ e }}</div>{% endfor %}
         {% for field in emitir %}<div class="col-md-6">{% include 'core/_campo.html' %}</div>{% endfor %}
         <div class="col-12"><button class="btn btn-sm btn-primary"><i class="bi bi-send"></i> Emitir guía consolidada</button>
-        <div class="form-text">Una guía remitente de la empresa con las {{ guias|length }} guía(s) del grupo como relacionadas. Queda por entregar en la agencia: las guías pasan a En trayecto cuando el operador de recojo la entrega y carga la guía de envío (o al guardar aquí el documento del transportista). Se envía a SUNAT si la empresa tiene el envío automático.</div></div>
-      </form>
+        <div class="form-text">Una guía remitente de la empresa con las {{ listas|length }} guía(s) confirmadas para despacho como relacionadas (de una o varias rutas). Queda por entregar en la agencia: las guías pasan a En trayecto cuando el operador de recojo la entrega y carga la guía de envío (o al guardar aquí el documento del transportista). Se envía a SUNAT si la empresa tiene el envío automático.</div></div>
+      </form>{% endif %}
     {% endif %}
   </div></div></div>
   <div class="col-lg-6"><div class="card h-100"><div class="card-header"><i class="bi bi-truck"></i> Transporte tercero</div><div class="card-body small">

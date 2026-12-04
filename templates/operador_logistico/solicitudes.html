@@ -14,12 +14,29 @@
 {% buzon_estado %}
 {% if observadas and estado != 'OBSERVADA' %}<div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle"></i> {{ observadas }} solicitud(es) observada(s): el pedido no cumple el formato y no sale a ruta hasta revisarlo. <a href="?estado=OBSERVADA">Verlas</a></div>{% endif %}
 <p class="small text-muted">Llegan solas por correo o WhatsApp de los correos y celulares autorizados de cada cliente con contrato, con el <a href="{% url 'operador_logistico:formato_pedido' %}">formato del pedido</a> (RECOJO, ENTREGA, PRODUCTO y CANTIDAD, o la plantilla Excel): cada dirección de recojo es una solicitud y sus guías entran cuando el operador las escanea. Los demás mensajes siguen al CRM.</p>
+{% if masiva %}<form method="post" id="form-masiva">{% csrf_token %}<input type="hidden" name="accion" value="asignar_varias">
+<div class="card mb-2"><div class="card-body py-2 d-flex flex-wrap gap-2 align-items-end small">
+  <div><b>Asignar las marcadas</b><div class="text-muted"><span id="n-marcadas">0</span> marcada(s)</div></div>
+  <div><label class="form-label mb-0" for="m-operador">Operador de recojo</label><select id="m-operador" name="operador" class="form-select form-select-sm"><option value="">Cualquier operador</option>{% for u in operadores %}<option value="{{ u.pk }}">{% firstof u.get_full_name u.username %}</option>{% endfor %}</select></div>
+  <div><label class="form-label mb-0" for="m-fecha">Fecha del recojo</label><input id="m-fecha" type="date" name="fecha_recojo" value="{{ hoy|date:'Y-m-d' }}" class="form-control form-control-sm" required></div>
+  <button class="btn btn-sm btn-primary" id="b-masiva" disabled data-confirmar="¿Asignar las solicitudes marcadas?"><i class="bi bi-people"></i> Asignar</button>
+</div></div>{% endif %}
 <div class="card"><div class="table-responsive"><table class="table table-sm table-hover mb-0 small">
-  <thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Canal</th><th>Almacén de origen</th><th class="num">Bultos</th><th class="num">Guías</th><th>Operador</th><th>Estado</th></tr></thead>
+  <thead><tr>{% if masiva %}<th><input type="checkbox" class="form-check-input" id="marcar-todas" aria-label="Marcar todas"></th>{% endif %}<th>N°</th><th>Fecha</th><th>Cliente</th><th>Canal</th><th>Almacén de origen</th><th class="num">Bultos</th><th class="num">Guías</th><th>Operador</th><th>Estado</th></tr></thead>
   <tbody>{% for s in page_obj %}<tr>
+    {% if masiva %}<td>{% if s.estado == 'ASIGNADO' %}<input type="checkbox" name="sol" value="{{ s.pk }}" class="form-check-input marca-sol" aria-label="Marcar {{ s.numero }}">{% endif %}</td>{% endif %}
     <td><a href="{% url 'operador_logistico:solicitud' s.pk %}">{{ s.numero }}</a></td><td>{{ s.creado|date:'d/m/Y H:i' }}</td><td>{{ s.cliente.nombre }}</td><td>{{ s.get_canal_display }}</td><td>{{ s.almacen|truncatechars:50 }}</td><td class="num">{{ s.bultos|default:'' }}</td><td class="num">{{ s.n_guias }}</td><td>{% if s.operador %}{{ s.operador.get_full_name|default:s.operador.username }}{% else %}—{% endif %}</td>
     <td><span class="badge text-bg-{% if s.estado == 'ASIGNADO' %}warning{% elif s.estado == 'ATENDIDO' %}success{% else %}secondary{% endif %}">{{ s.get_estado_display }}</span>{% if s.observada and s.estado == 'ASIGNADO' %} <span class="badge text-bg-danger" title="{{ s.observaciones|truncatechars:200 }}">Observada</span>{% endif %}</td>
-  </tr>{% empty %}<tr><td colspan="9" class="text-muted">No hay solicitudes.</td></tr>{% endfor %}</tbody>
-</table></div></div>
+  </tr>{% empty %}<tr><td colspan="10" class="text-muted">No hay solicitudes.</td></tr>{% endfor %}</tbody>
+</table></div></div>{% if masiva %}</form>
+<script nonce="{{ csp_nonce }}">(function () {
+  var marcas = document.querySelectorAll('.marca-sol'), todas = document.getElementById('marcar-todas');
+  function contar() {
+    var n = Array.prototype.filter.call(marcas, function (m) { return m.checked; }).length;
+    document.getElementById('n-marcadas').textContent = n; document.getElementById('b-masiva').disabled = !n;
+  }
+  marcas.forEach(function (m) { m.addEventListener('change', contar); });
+  if (todas) todas.addEventListener('change', function () { marcas.forEach(function (m) { m.checked = todas.checked; }); contar(); });
+})();</script>{% endif %}
 {% include 'core/_paginacion.html' %}
 {% endblock %}

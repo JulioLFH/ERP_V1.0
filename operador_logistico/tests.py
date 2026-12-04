@@ -59,6 +59,11 @@ def xml_guia(serie='EG01', numero=1, ruc=RUC_CLIENTE, dest_doc='20100070970', de
 </DespatchAdvice>'''.encode('utf-8')
 
 
+def fotos(n=4):
+    """v1.117.59: las 4 fotos de las guías que pide la entrega."""
+    return [foto(f'foto{i}.jpg') for i in range(1, n + 1)]
+
+
 def foto(nombre='foto.jpg'):
     """Cabecera JPEG real: el sistema valida el contenido, no solo el nombre."""
     return SimpleUploadedFile(nombre, b'\xff\xd8\xff\xe0\x00\x10JFIF\x00' + b'\x00' * 64 + b'\xff\xd9',
@@ -365,20 +370,20 @@ class FlujoTest(Base):
         rel = sorted(u.relacionados.values_list('tipo', 'numero'))
         self.assertEqual(rel, [('09', 'EG01-1'), ('09', f'{gr.serie}-{int(gr.numero)}'), ('31', 'V001-555')])
         self.assertEqual(GuiaCliente.objects.get(numero='1').estado.codigo, 'EN_REPARTO')
-        # entrega: foto y DNI obligatorios
-        with self.assertRaises(srv.ErrorOperador):
-            srv.registrar_entrega(operador, f'{RUC_CLIENTE}|09|EG01|1', foto=foto(), dni='')
-        srv.registrar_entrega(operador, f'{RUC_CLIENTE}|09|EG01|1', foto=foto(), dni='45678912', nombre='Ana')
+        # entrega: v1.117.59, las 4 fotos de las guías obligatorias (el DNI ya no)
+        with self.assertRaisesMessage(srv.ErrorOperador, 'Tome las 4 fotos de las guías (lleva 1)'):
+            srv.registrar_entrega(operador, f'{RUC_CLIENTE}|09|EG01|1', foto=foto(), dni='45678912')
+        srv.registrar_entrega(operador, f'{RUC_CLIENTE}|09|EG01|1', fotos=fotos(), dni='45678912', nombre='Ana')
         g = GuiaCliente.objects.get(numero='1')
         self.assertEqual((g.estado.codigo, g.receptor_dni), ('ENTREGADO', '45678912'))
         self.assertEqual(Consolidado.objects.get(pk=aqp.pk).estado, 'EN_DESTINO')
-        srv.registrar_entrega(operador, '', GuiaCliente.objects.get(numero='2').pk, foto=foto(), dni='45678913')
+        srv.registrar_entrega(operador, '', GuiaCliente.objects.get(numero='2').pk, fotos=fotos())
         self.assertEqual(Consolidado.objects.get(pk=aqp.pk).estado, 'CERRADO')
         # bitácora: quién, cuándo, cómo y cuánto estuvo en el estado anterior
         b = BitacoraEstado.objects.filter(guia=g).order_by('fecha', 'id')
-        self.assertEqual([x.estado.codigo for x in b],
-                         ['ATENDIDO', 'CONFIRMADO', 'EN_TRAYECTO', 'POR_ENTREGAR', 'EN_REPARTO', 'ENTREGADO'])
-        self.assertEqual(b.filter(estado__codigo='CONFIRMADO').get().origen, 'ESCANEO')
+        self.assertEqual([x.estado.codigo for x in b],  # v1.117.59: + la línea «Confirmada para despacho»
+                         ['ATENDIDO', 'CONFIRMADO', 'CONFIRMADO', 'EN_TRAYECTO', 'POR_ENTREGAR', 'EN_REPARTO', 'ENTREGADO'])
+        self.assertEqual([x.origen for x in b.filter(estado__codigo='CONFIRMADO')], ['ESCANEO', 'PANTALLA'])
         self.assertIsNotNone(b.last().segundos_anterior)
 
     def test_guia_escaneada_sin_xml_queda_pendiente(self):

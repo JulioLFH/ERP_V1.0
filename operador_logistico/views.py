@@ -44,8 +44,41 @@ def tablero(request):
 
 
 # ---------------------------------------------------------------- solicitudes
+def _asignar_varias(request):
+    """v1.117.59: asignación masiva: las solicitudes marcadas, al mismo operador y con la misma fecha de recojo."""
+    from django.contrib.auth.models import User
+    if not puede(request.user, 'operador_logistico.planificar'):
+        raise PermissionDenied
+    ids = [int(x) for x in request.POST.getlist('sol') if x.isdigit()]
+    if not ids:
+        messages.error(request, 'Marque las solicitudes que quiere asignar.')
+        return
+    operador = User.objects.filter(pk=request.POST.get('operador') or 0, is_active=True).first()
+    try:
+        fecha = date.fromisoformat(request.POST.get('fecha_recojo', ''))
+    except ValueError:
+        messages.error(request, 'Indique la fecha del recojo.')
+        return
+    hechas, errores = [], []
+    for sol in SolicitudRecojo.objects.filter(pk__in=ids).order_by('pk'):
+        try:
+            srv.asignar_solicitud(sol, operador, fecha, request.user)
+            hechas.append(sol.numero)
+        except srv.ErrorOperador as exc:
+            errores.append(str(exc))
+    if hechas:
+        quien = (operador.get_full_name() or operador.username) if operador else 'sin operador fijo'
+        messages.success(request, f'{len(hechas)} solicitud(es) asignada(s) a {quien} · recojo el {fecha:%d/%m/%Y}: '
+                                  f'{", ".join(hechas)}.')
+    for e in errores:
+        messages.error(request, e)
+
+
 @login_required
 def solicitudes(request):
+    if request.method == 'POST' and request.POST.get('accion') == 'asignar_varias':
+        _asignar_varias(request)
+        return redirect(request.get_full_path())
     qs = SolicitudRecojo.objects.select_related('cliente', 'operador').annotate(n_guias=Count('guias'))
     estado = request.GET.get('estado', 'ASIGNADO')
     if estado == 'OBSERVADA':  # v1.117.31: el pedido no cumplió el formato
@@ -58,7 +91,20 @@ def solicitudes(request):
     return render(request, 'operador_logistico/solicitudes.html', {
         'page_obj': Paginator(qs.order_by('-creado', '-id'), 50).get_page(request.GET.get('page')), 'estado': estado, 'q': q,
         'estados': [('OBSERVADA', 'Observadas (no cumplen el formato)'), *SolicitudRecojo.ESTADOS],
-        'observadas': SolicitudRecojo.objects.filter(estado='ASIGNADO').exclude(observaciones='').count()})
+        'observadas': SolicitudRecojo.objects.filter(estado='ASIGNADO').exclude(observaciones='').count(),
+        # v1.117.59: asignación masiva
+        'masiva': puede(request.user, 'operador_logistico.planificar') and estado in ('ASIGNADO', 'OBSERVADA'),
+        'operadores': _operadores_recojo(), 'hoy': timezone.localdate()})
+
+
+def _operadores_recojo():
+    """Los operadores de recojo registrados (o, si no hay, todos los usuarios activos)."""
+    from django.contrib.auth.models import User
+
+    from .models import OperadorRecojo
+    ids = OperadorRecojo.objects.values_list('usuario_id', flat=True)
+    qs = User.objects.filter(is_active=True)
+    return (qs.filter(pk__in=ids) if ids.exists() else qs).order_by('first_name', 'username')
 
 
 @login_required
@@ -162,11 +208,18 @@ def solicitud(request, pk):
                 messages.success(request, f'Guía {guia.numero_completo} amarrada a la carga {anterior}'
                                           f' · {guia.destino}.')
             elif accion == 'transportista':  # v1.117.31: guía transportista (31) del recojo
-                if not puede(request.user, 'operador_logistico.planificar'):
+                if not _puede_terminar(request.user):  # v1.117.59: el operador o administración
                     raise PermissionDenied
                 from logistica.models import Conductor, Vehiculo
                 vehiculo = Vehiculo.objects.filter(pk=request.POST.get('vehiculo') or 0, activo=True).first()
                 conductor = Conductor.objects.filter(pk=request.POST.get('conductor') or 0, activo=True).first()
+                # v1.117.59: cada guía con su punto de llegada (editable); se emiten las confirmadas
+                for g in srv.por_emitir_transportista(sol):
+                    if str(g.pk) not in request.POST.getlist('guia'):
+                        continue
+                    srv.poner_llegada_grt(g, request.POST.get(f'ubigeo_{g.pk}', ''),
+                                          request.POST.get(f'direccion_{g.pk}', ''), request.user,
+                                          request.POST.get(f'ok_{g.pk}') == '1')
                 emitidas = srv.emitir_transportista_recojo(sol, request.user, vehiculo, conductor)
                 messages.success(request, 'Guía(s) transportista emitida(s): ' +
                                  ', '.join(f'{g.serie}-{g.numero}' for g in emitidas) + '.')
@@ -190,6 +243,9 @@ def solicitud(request, pk):
 
     from logistica.models import Conductor, Vehiculo
     por_emitir = srv.por_emitir_transportista(sol)
+    for g in por_emitir:  # v1.117.59: su punto de llegada, para confirmarlo o editarlo
+        g.llegada_u, g.llegada_d = g.llegada_grt
+        g.llegada_lugar = srv.lugar_ubigeo(g.llegada_u)
     vehiculo_ruta, conductor_ruta = srv.transporte_del_recojo(sol) if por_emitir else (None, None)
     guias = list(sol.guias.select_related('estado', 'consolidado', 'operador_destino', 'guia_transportista'))
     for g in guias:  # v1.117.32: la escaneada por error se puede quitar
@@ -208,6 +264,7 @@ def solicitud(request, pk):
         'bitacora': sol.bitacora.select_related('usuario'),
         'operadores': User.objects.filter(is_active=True).order_by('username'),
         'planificar': puede(request.user, 'operador_logistico.planificar'), **_recojo_en_curso(request.user, sol),
+        'emite_grt': _puede_terminar(request.user),  # v1.117.59: el operador o administración
         'cotizacion': cotizacion_de(sol)})
 
 
@@ -411,6 +468,12 @@ def consolidado(request, pk):
             if accion == 'confirmar':
                 srv.confirmar_grupo(c, request.user)
                 messages.success(request, 'Grupo confirmado.')
+            elif accion == 'listas':  # v1.117.59: confirmar para despacho lo ya recogido de este grupo
+                if not puede(request.user, 'operador_logistico.planificar'):
+                    raise PermissionDenied
+                recogidas = [g for g in c.guias.select_related('estado') if g.estado.codigo == 'CONFIRMADO']
+                srv.marcar_para_despacho(recogidas, request.user, detalle=f'Confirmada para despacho en {c.numero}')
+                messages.success(request, f'{len(recogidas)} guía(s) confirmada(s) para despacho.')
             elif accion == 'emitir':
                 if not emitir.is_valid():
                     raise srv.ErrorOperador('Revise los datos de la guía consolidada.')
@@ -448,7 +511,11 @@ def consolidado(request, pk):
                 return redirect('operador_logistico:consolidado', pk)
     total, costos = srv.costos(c)
     from logistica.models import GuiaRemision
+    todas = list(c.guias.select_related('estado'))  # v1.117.59: las confirmadas para despacho viajan
+    listas = [g for g in todas if g.despacho_listo_en and g.estado.codigo == 'CONFIRMADO']
     return render(request, 'operador_logistico/consolidado.html', {
+        'listas': listas, 'esperan': len(todas) - len(listas),
+        'por_confirmar': sum(1 for g in todas if g.estado.codigo == 'CONFIRMADO' and not g.despacho_listo_en),
         'solicitudes': srv.solicitudes_de_despacho(c), 'docs_agencia': srv.guias_agencia(c),  # v1.117.35
         'c': c, 'guias': c.guias.select_related('estado', 'cliente', 'ultimo_tramo'), 'emitir': emitir,
         'transporte': transporte, 'total_costo': total, 'costos': dict((g.pk, v) for g, v in costos),
@@ -631,6 +698,10 @@ def rutas(request):
             elif accion == 'iniciar':
                 rr.iniciar(ruta)
                 messages.success(request, f'{ruta.numero} en curso: el operador la ve en el celular.')
+            elif accion == 'despacho':  # v1.117.59: finalizar la ruta y confirmarla para despacho
+                grupos, n = srv.confirmar_despacho(request.user, ruta)
+                messages.success(request, f'{ruta.numero} confirmada para despacho: {n} guía(s) al consolidado'
+                                          + (f' ({", ".join(g.destino for g in grupos)})' if grupos else '') + '.')
             elif accion == 'eliminar':
                 numero = ruta.numero
                 rr.eliminar(ruta)

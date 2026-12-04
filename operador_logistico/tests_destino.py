@@ -4,7 +4,7 @@ from django.urls import reverse
 
 from . import servicios as srv
 from .models import Consolidado, GuiaCliente, OperadorDestino
-from .tests import RUC_CLIENTE, Base, foto
+from .tests import RUC_CLIENTE, Base, foto, fotos
 
 
 class DestinoSinAlmacenTest(Base):
@@ -44,7 +44,7 @@ class DestinoSinAlmacenTest(Base):
         self.assertEqual(grupo.operador_destino, self.aqp)
         g = GuiaCliente.objects.get()
         self.assertEqual(list(g.bitacora.values_list('estado__codigo', flat=True).order_by('fecha', 'id')),
-                         ['ATENDIDO', 'CONFIRMADO', 'EN_TRAYECTO'])
+                         ['ATENDIDO', 'CONFIRMADO', 'CONFIRMADO', 'EN_TRAYECTO'])  # v1.117.59: + para despacho
         self.assertNotIn('INGRESO', srv.PASOS)
 
     def transportista(self):
@@ -107,7 +107,7 @@ class DestinoSinAlmacenTest(Base):
         self.assertFalse(GuiaCliente.objects.filter(ultimo_tramo__isnull=False).exists())
         # en custodia no se entrega sin salir a reparto
         with self.assertRaises(srv.ErrorOperador) as e:
-            srv.registrar_entrega(self.aqp, self.qr(1), foto=foto(), dni='45678912')
+            srv.registrar_entrega(self.aqp, self.qr(1), fotos=fotos())
         self.assertIn('Salida a reparto', str(e.exception))
         self.assertEqual(len(srv.pendientes(self.aqp, 'REPARTO')), 2)
         self.assertEqual(srv.pendientes(self.otro, 'REPARTO'), [])
@@ -119,7 +119,7 @@ class DestinoSinAlmacenTest(Base):
         with self.assertRaises(srv.ErrorOperador) as e:
             srv.registrar_reparto(self.aqp, self.qr(1))
         self.assertTrue(e.exception.repetida)
-        srv.registrar_entrega(self.aqp, self.qr(1), foto=foto(), dni='45678912', nombre='Ana')
+        srv.registrar_entrega(self.aqp, self.qr(1), fotos=fotos(), dni='45678912', nombre='Ana')
         self.assertEqual(GuiaCliente.objects.get(numero='1').estado.codigo, 'ENTREGADO')
 
     def test_llegada_directa_a_reparto(self):

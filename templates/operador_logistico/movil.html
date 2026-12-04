@@ -33,6 +33,12 @@ h1{font-size:28px;margin:4px 0 16px}
 .resultado .detalle{font-size:22px}
 video,#vista-foto{width:100%;border-radius:16px;border:3px solid var(--b);background:#000}
 #vista-foto{display:none;margin-bottom:16px}
+#fotos-tomadas{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}
+#fotos-tomadas div{position:relative;aspect-ratio:3/4;border:2px dashed var(--b);border-radius:10px;overflow:hidden;
+  display:flex;align-items:center;justify-content:center;color:#888;font-weight:700}
+#fotos-tomadas img{width:100%;height:100%;object-fit:cover}
+#fotos-tomadas button{position:absolute;top:2px;right:2px;border:0;border-radius:50%;width:26px;height:26px;
+  background:#b3261e;color:#fff;font-weight:700}
 input.dni{width:100%;font-size:40px;letter-spacing:6px;text-align:center;padding:14px;border:3px solid var(--b);border-radius:14px;margin-bottom:16px}
 label{display:block;font-size:22px;font-weight:700;margin:8px 0}
 #firma{width:100%;height:200px;border:3px dashed var(--b);border-radius:14px;touch-action:none;background:#fff;margin-bottom:8px}
@@ -68,6 +74,16 @@ select.campo{font-size:22px}
 details.mas{margin:6px 0 18px;font-size:20px}
 details.mas summary{cursor:pointer;color:var(--c);text-decoration:underline;padding:10px 0}
 label small{font-weight:500;font-size:17px;color:var(--m)}
+/* v1.117.59: carga por tipo, peso y punto de llegada de la guía transportista */
+.fila-carga{display:grid;grid-template-columns:1fr 110px 52px;gap:8px;align-items:start}
+.fila-carga .campo{margin-bottom:10px}
+.fila-carga button{height:58px;border:3px solid var(--mal);background:#fff;color:var(--mal);border-radius:12px;font-size:24px;font-weight:800;cursor:pointer}
+#pide-carga.error #cargas .campo:invalid,#pide-carga .campo.error{border-color:var(--mal);background:#ffe9e9}
+.llegada-grt{border:3px solid var(--c);border-radius:14px;padding:12px 14px;margin:8px 0 16px;background:#f3f5ff}
+.llegada-grt .nota{margin:4px 0 8px;font-size:20px;color:var(--t)}
+label.check{display:flex;gap:12px;align-items:center;font-size:24px;margin:6px 0}
+label.check input{width:34px;height:34px;flex:none}
+.llegada-grt.error{border-color:var(--mal);background:#ffe9e9}
 </style>
 </head><body>
 <header><b id="cabecera">Operador logístico</b><span id="red">En línea</span></header>
@@ -84,11 +100,23 @@ label small{font-weight:500;font-size:17px;color:var(--m)}
     <h1>Mis solicitudes de recojo</h1>
     <p class="nota">Las de hoy: elija la que está «En espera» donde está el cliente y escanee sus guías.</p>
     <div id="solicitudes"></div>
+    {% if datos.puede %}<!-- v1.117.59: finaliza su ruta y la confirma para despacho; la guía remitente se emite cuando se quiera -->
+    <button class="grande verde" id="finalizar-ruta" type="button">Finalizar mi ruta y enviar a despacho<small>lo recogido pasa al consolidado de su destino</small></button>
+    <div class="resultado oculto" id="aviso-despacho"><div class="titulo"></div><div class="detalle"></div></div>
+    <div id="despachos"></div>{% endif %}
     <button class="grande sec" data-ir="p-tareas" type="button">Otras tareas<small>entrega en la agencia, llegada a destino, reparto y entrega</small></button>
     <div id="problemas"></div>
     {% if datos.puede %}<button class="grande sec" id="mi-salida" type="button">Guardar mi ubicación como punto de partida</button>
     <p class="nota" id="mi-salida-msg">Hágalo desde donde sale a recoger (su casa): la ruta se programa desde ahí.</p>{% endif %}
     <p class="nota">{{ datos.usuario }} · <a href="{{ datos.urls.sistema }}">Sistema completo</a> · v{{ version }}</p>
+  </section>
+
+  <!-- v1.117.59: confirmación de «Finalizar mi ruta» (los navegadores dentro de apps no muestran window.confirm) -->
+  <section class="pantalla" id="p-fin-ruta">
+    <h1>¿Finalizar su ruta?</h1>
+    <p class="nota" style="font-size:22px;color:var(--t)">Las guías que recogió pasan al consolidado de su destino y quedan listas para la guía remitente.</p>
+    <button class="grande verde" id="fin-ruta-si" type="button">Sí, finalizar y enviar a despacho</button>
+    <button class="grande sec" data-ir="p-inicio" type="button">No, volver</button>
   </section>
 
   <!-- 1b. Otras tareas (menú aparte) -->
@@ -191,8 +219,10 @@ label small{font-weight:500;font-size:17px;color:var(--m)}
   <!-- 4. Resultado y confirmación -->
   <section class="pantalla" id="p-resultado">
     <div id="resultado" class="resultado"></div>
+    <div id="al-llegar" class="oculto"></div>
     <div id="pide-foto" class="oculto">
       <img id="vista-foto" alt="Foto tomada">
+      <div id="fotos-tomadas" class="oculto"></div>
       <button class="grande" id="tomar-foto" type="button">Tomar foto</button>
       <input type="file" id="foto" accept="image/*" capture="environment" class="oculto">
     </div>
@@ -212,7 +242,23 @@ label small{font-weight:500;font-size:17px;color:var(--m)}
       <input id="bultos" class="dni" type="number" inputmode="numeric" min="1" max="99999" step="1" autocomplete="off" placeholder="Ej. 17">
       <small>Van en la guía de transportista.</small>
     </div>
-    <div id="al-llegar" class="oculto"></div>
+    <div id="pide-carga" class="oculto">
+      <label>¿Qué se recoge de esta guía?</label>
+      <div id="cargas"></div>
+      <button class="enlace" id="otra-carga" type="button">+ Agregar otro tipo de carga</button>
+      <label for="peso">Peso total en kilos <small>sugerido: el de la guía; cámbielo si no es</small></label>
+      <input id="peso" class="campo" type="number" inputmode="decimal" min="0.001" step="0.001" autocomplete="off" placeholder="Ej. 25.5">
+      <div class="llegada-grt" id="llegada-grt">
+        <label>Punto de llegada de la guía transportista</label>
+        <p class="nota" id="llegada-texto"></p>
+        <label class="check"><input type="checkbox" id="llegada-ok"> Es correcto</label>
+        <details class="mas" id="llegada-editar"><summary>Editar el punto de llegada</summary>
+          <input id="llegada-dir" class="campo" autocomplete="off" placeholder="Dirección de llegada">
+          <input id="llegada-ubigeo" class="campo" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="Ubigeo: 6 números (ej. 150115)">
+        </details>
+        <p class="nota">Sin confirmarlo, la guía transportista queda pendiente para administración.</p>
+      </div>
+    </div>
     <button class="grande verde" id="confirmar" type="button">Confirmar</button>
     <button class="grande" id="otra-vez" type="button">Volver a escanear</button>
     <button class="grande sec oculto cambiar-destino" type="button">Cambiar de destino</button>

@@ -38,4 +38,6 @@ urlpatterns = [
     path('celular/registrar/', views_movil.registrar, name='movil_registrar'),
     path('celular/terminar-recojo/', views_movil.terminar_recojo, name='movil_terminar'),
     path('celular/quitar-guia/', views_movil.quitar_guia, name='movil_quitar'),
+    path('celular/despacho/', views_movil.despacho, name='movil_despacho'),  # v1.117.59
+    path('celular/emitir-guia-remitente/', views_movil.emitir_grr, name='movil_emitir_grr'),
 ]

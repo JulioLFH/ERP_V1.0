@@ -16,6 +16,7 @@ from core.permisos import puede
 from core.sustentos import ErrorSustento
 
 from . import servicios as srv
+from .models import TIPOS_CARGA
 from .xml_guias import ErrorXML
 
 
@@ -33,6 +34,9 @@ def movil(request):
         'pasos': [{'clave': k, 'nombre': v} for k, v in srv.PASOS.items() if k != 'RECOJO'],
         'pide_foto': srv.PIDE_FOTO,
         'al_llegar': srv.AL_LLEGAR,  # v1.117.23: al recibir en destino, a reparto o a custodia
+        'al_entregar': srv.AL_ENTREGAR, 'fotos_entrega': srv.FOTOS_ENTREGA,  # v1.117.59
+        'tipos_carga': [{'clave': k, 'nombre': n} for k, n in TIPOS_CARGA],  # v1.117.59: también sin señal
+        'despachos': srv.despachos_listos(),  # v1.117.59: listos para su guía remitente
         'puede': puede(request.user, 'operador_logistico.operar'),
         'urls': {'pendientes': reverse('operador_logistico:movil_pendientes'),
                  'verificar': reverse('operador_logistico:movil_verificar'),
@@ -40,6 +44,8 @@ def movil(request):
                  'salida': reverse('operador_logistico:movil_salida'),
                  'terminar': reverse('operador_logistico:movil_terminar'),
                  'quitar': reverse('operador_logistico:movil_quitar'),
+                 'despacho': reverse('operador_logistico:movil_despacho'),  # v1.117.59
+                 'emitir_grr': reverse('operador_logistico:movil_emitir_grr'),
                  'sistema': reverse('operador_logistico:tablero')},
     }
     # v1.117.15: la ruta de recojo de hoy del operador, en orden y con el botón de Google Maps
@@ -129,7 +135,8 @@ def registrar(request):
         mensaje = srv.registrar(request.user, P.get('paso', ''), P.get('qr', ''), _ident(request),
                                 request.FILES.get('foto'), P.get('dni', ''), P.get('firma', ''), P.get('latitud'),
                                 P.get('longitud'), _cuando(P.get('cuando')), P.get('destino', ''), P.get('numero', ''),
-                                sol, _destino(P), P.get('bultos', ''))
+                                sol, _destino(P), P.get('bultos', ''), P.get('cargas', ''), P.get('peso', ''),
+                                _llegada(P), request.FILES.getlist('fotos'))
     except srv.ErrorOperador as exc:
         # un envío repetido (se reintentó sin señal) ya quedó registrado: para el celular está bien
         return _json({'ok': exc.repetida, 'repetida': exc.repetida, 'mensaje': str(exc), 'id_local': P.get('id_local'),
@@ -175,6 +182,15 @@ def _guia_manual(request, P, sol):
     return _json({'ok': True, 'mensaje': f'Recogida: guía {guia.numero_completo} (llenada a mano) · '
                                          f'{srv.texto_avance(sol)}', 'id_local': P.get('id_local'),
                   **_recojo(request.user, 'RECOJO', sol)})
+
+
+def _llegada(P):
+    """v1.117.59: el punto de llegada de la guía transportista que el operador confirmó o editó al recoger (o None si
+    el celular no lo envió: versión anterior de la app o guardado sin señal)."""
+    if P.get('llegada_ok') not in ('0', '1'):
+        return None
+    return {'ubigeo': P.get('llegada_ubigeo', '').strip()[:6], 'direccion': P.get('llegada_direccion', '')[:250],
+            'confirmada': P.get('llegada_ok') == '1'}
 
 
 def _fresca(sol):
@@ -247,3 +263,37 @@ def mi_salida(request):
         return _json({'ok': False, 'mensaje': 'La ubicación no está en el Perú.'})
     OperadorRecojo.objects.update_or_create(usuario=request.user, defaults={'latitud': lat, 'longitud': lon})
     return _json({'ok': True, 'mensaje': 'Punto de partida guardado: sus rutas de recojo salen de aquí.'})
+
+
+@login_required
+@require_POST
+def despacho(request):
+    """v1.117.59: el operador finaliza su ruta y la confirma para despacho (sus guías pasan al consolidado)."""
+    if not puede(request.user, 'operador_logistico.operar'):
+        raise PermissionDenied
+    try:
+        grupos, n = srv.confirmar_despacho(request.user)
+    except srv.ErrorOperador as exc:
+        return _json({'ok': False, 'mensaje': str(exc), 'despachos': srv.despachos_listos()})
+    destinos = ', '.join(g.destino for g in grupos)
+    return _json({'ok': True, 'mensaje': f'{n} guía(s) enviadas a despacho' + (f': {destinos}' if destinos else '')
+                  + '. Emita la guía remitente cuando vayan a la agencia.', 'despachos': srv.despachos_listos()})
+
+
+@login_required
+@require_POST
+def emitir_grr(request):
+    """v1.117.59: la guía remitente consolidada de un destino, con lo confirmado para despacho (una o varias rutas)."""
+    if not puede(request.user, 'operador_logistico.operar'):
+        raise PermissionDenied
+    from .models import Consolidado
+    grupo = Consolidado.objects.filter(pk=request.POST.get('grupo') or 0).first()
+    try:
+        if grupo is None:
+            raise srv.ErrorOperador('Ese despacho ya no está.')
+        gr = srv.emitir_consolidada(grupo, request.user)
+    except srv.ErrorOperador as exc:
+        return _json({'ok': False, 'mensaje': str(exc), 'despachos': srv.despachos_listos()})
+    return _json({'ok': True, 'mensaje': f'Guía remitente {gr.numero_completo} emitida: {grupo.numero} a {grupo.destino} '
+                  f'· {grupo.guias.count()} guía(s). Llévela a {srv.agencia_de(grupo)}.',
+                  'despachos': srv.despachos_listos()})

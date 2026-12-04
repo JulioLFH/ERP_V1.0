@@ -7,7 +7,7 @@
   var D = JSON.parse(document.getElementById('datos-app').textContent);
   var $ = function (id) { return document.getElementById(id); };
   var MAX_LADO = 1600;
-  var estado = { paso: null, qr: '', id: null, foto: null, gps: null, info: null, destino: '', sol: null, dest: null, fin: false };
+  var estado = { paso: null, qr: '', id: null, foto: null, fotos: [], gps: null, info: null, destino: '', sol: null, dest: null, fin: false };
 
   // ---------------------------------------------------------------- pantallas
   function ir(id) {
@@ -541,30 +541,103 @@
     $('pide-dni').classList.toggle('oculto', !pide.dni);
     $('pide-numero').classList.toggle('oculto', !pide.numero);  // v1.117.25: guía de envío de la agencia
     $('numero').value = '';
-    $('pide-bultos').classList.toggle('oculto', !pide.bultos);  // v1.117.35: el operador digita los bultos
+    $('pide-bultos').classList.toggle('oculto', !pide.bultos || !!pide.carga);  // v1.117.35: el operador digita los bultos
     $('bultos').value = pide.bultos && pide.bultos_guia ? String(pide.bultos_guia) : '';
     $('pide-bultos').classList.remove('error');
+    pintarCarga(pide);  // v1.117.59: tipos de carga, peso y punto de llegada de la guía transportista
     $('confirmar').classList.toggle('oculto', !ok);
     $('otra-vez').classList.remove('oculto');
     $('tomar-foto').textContent = pide.foto || 'Tomar foto';
     estado.foto = null; $('vista-foto').style.display = 'none'; $('dni').value = ''; limpiarFirma();
-    pintarLlegada(ok && estado.paso === 'LLEGADA');
+    estado.fotos = []; pintarFotos();
+    pintarLlegada(ok && estado.paso === 'LLEGADA' ? D.al_llegar : ok && estado.paso === 'ENTREGA' ? D.al_entregar : null);
     ir('p-resultado');
-    if (pide.foto) setTimeout(function () { try { $('foto').click(); } catch (e) {} }, 400);  // se abre sola
-    else if (pide.bultos && !$('bultos').value) setTimeout(function () { try { $('bultos').focus(); } catch (e) {} }, 300);
+    if (pide.foto && !pide.fotos) setTimeout(function () { try { $('foto').click(); } catch (e) {} }, 400);  // se abre sola
+    else if (pide.bultos && !pide.carga && !$('bultos').value) setTimeout(function () { try { $('bultos').focus(); } catch (e) {} }, 300);
+  }
+
+  // ---------------------------------------------------------------- v1.117.59: carga, peso y llegada de la GRT
+  function tiposCarga() { return (estado.info && estado.info.tipos) || D.tipos_carga || []; }
+  function filaCarga(tipo, cantidad) {
+    var fila = document.createElement('div'); fila.className = 'fila-carga';
+    var sel = document.createElement('select'); sel.className = 'campo'; sel.setAttribute('aria-label', 'Tipo de carga');
+    tiposCarga().forEach(function (t) {
+      var o = document.createElement('option'); o.value = t.clave; o.textContent = t.nombre;
+      if (t.clave === tipo) o.selected = true;
+      sel.appendChild(o);
+    });
+    var num = document.createElement('input'); num.className = 'campo'; num.type = 'number'; num.min = '1'; num.step = '1';
+    num.setAttribute('inputmode', 'numeric'); num.setAttribute('aria-label', 'Cantidad'); num.placeholder = 'Cant.';
+    num.value = cantidad || '';
+    var quitar = document.createElement('button'); quitar.type = 'button'; quitar.textContent = '✕';
+    quitar.setAttribute('aria-label', 'Quitar este tipo de carga');
+    quitar.addEventListener('click', function () {
+      if ($('cargas').children.length > 1) fila.remove(); else { num.value = ''; num.focus(); }
+    });
+    fila.appendChild(sel); fila.appendChild(num); fila.appendChild(quitar);
+    $('cargas').appendChild(fila);
+    return num;
+  }
+  $('otra-carga').addEventListener('click', function () {
+    var usados = Array.prototype.map.call($('cargas').querySelectorAll('select'), function (x) { return x.value; });
+    var libre = tiposCarga().filter(function (t) { return usados.indexOf(t.clave) < 0; })[0];
+    filaCarga(libre ? libre.clave : '', '').focus();
+  });
+  function pintarCarga(pide) {
+    var hay = !!pide.carga;
+    $('pide-carga').classList.toggle('oculto', !hay); $('pide-carga').classList.remove('error');
+    $('cargas').innerHTML = '';
+    if (!hay) return;
+    filaCarga('', pide.bultos_guia ? String(pide.bultos_guia) : '');
+    $('peso').value = pide.peso_guia || ''; $('peso').classList.remove('error');
+    var l = pide.llegada;
+    $('llegada-grt').classList.toggle('oculto', !l); $('llegada-grt').classList.remove('error');
+    $('llegada-ok').checked = false; $('llegada-editar').open = false;
+    $('llegada-dir').value = ''; $('llegada-ubigeo').value = '';
+    $('llegada-dir').classList.remove('error'); $('llegada-ubigeo').classList.remove('error');
+    if (l) {
+      $('llegada-texto').textContent = l.direccion ? l.direccion + (l.lugar ? ' · ' + l.lugar : '') : 'La guía no trae el punto de llegada: escríbalo abajo.';
+      $('llegada-dir').value = l.direccion || ''; $('llegada-ubigeo').value = l.ubigeo || '';
+      if (!l.direccion || !l.ubigeo) $('llegada-editar').open = true;
+    }
+  }
+  function datosCarga() {  // null si falta algo (lo marca en rojo)
+    var filas = [], completas = true;
+    $('cargas').querySelectorAll('.fila-carga').forEach(function (f) {
+      var tipo = f.querySelector('select').value, n = f.querySelector('input'), v = n.value.trim();
+      var ok = /^\d+$/.test(v) && +v >= 1;
+      n.classList.toggle('error', !ok);
+      if (!ok) completas = false; else filas.push({ tipo: tipo, cantidad: +v });
+    });
+    var peso = $('peso').value.trim().replace(',', '.');
+    var pesoOk = /^\d+(\.\d+)?$/.test(peso) && +peso > 0;
+    $('peso').classList.toggle('error', !pesoOk);
+    var l = estado.info && estado.info.llegada, conLlegada = !!l && !$('llegada-grt').classList.contains('oculto');
+    var dir = $('llegada-dir').value.trim(), ubi = $('llegada-ubigeo').value.trim();
+    var editada = conLlegada && (dir !== (l.direccion || '') || ubi !== (l.ubigeo || ''));
+    var ubiOk = !conLlegada || !ubi || /^\d{6}$/.test(ubi);
+    $('llegada-ubigeo').classList.toggle('error', !ubiOk);
+    if (!ubiOk) $('llegada-editar').open = true;
+    if (!completas || !filas.length || !pesoOk || !ubiOk) { $('pide-carga').classList.add('error'); return null; }
+    $('pide-carga').classList.remove('error');
+    return { cargas: JSON.stringify(filas), peso: peso, bultos: String(filas.reduce(function (a, f) { return a + f.cantidad; }, 0)),
+             llegada_ok: conLlegada ? ($('llegada-ok').checked ? '1' : '0') : '',
+             llegada_direccion: editada ? dir : '', llegada_ubigeo: editada ? ubi : '' };
   }
 
   // v1.117.23: al recibir el despacho en destino, ¿sale a reparto o queda en custodia en la casa del operador?
-  function pintarLlegada(mostrar) {
+  // v1.117.59: también al entregar: entregado con las 4 fotos de las guías o en custodia para otra coordinación
+  function pintarLlegada(opciones) {
     var cont = $('al-llegar'); cont.innerHTML = ''; estado.destino = '';
-    cont.classList.toggle('oculto', !mostrar);
-    if (!mostrar) return;
-    Object.keys(D.al_llegar || {}).forEach(function (clave, i) {
+    cont.classList.toggle('oculto', !opciones);
+    if (!opciones) return;
+    Object.keys(opciones).forEach(function (clave, i) {
       var b = document.createElement('button');
-      b.type = 'button'; b.className = 'grande sec'; b.textContent = D.al_llegar[clave];
+      b.type = 'button'; b.className = 'grande sec'; b.textContent = opciones[clave];
       b.addEventListener('click', function () {
         estado.destino = clave;
         cont.querySelectorAll('button').forEach(function (x) { x.classList.toggle('elegido', x === b); });
+        if (estado.paso === 'ENTREGA') $('pide-foto').classList.toggle('oculto', clave === 'CUSTODIA');
       });
       cont.appendChild(b);
       if (i === 0) b.click();  // por defecto: sale a reparto
@@ -608,8 +681,9 @@
   function sinSenal(qr, item) {
     var conocido = item || coincideLocal(qr, { id: null });
     var pasoFoto = D.pide_foto[estado.paso] || '';
-    estado.info = { foto: pasoFoto, dni: estado.paso === 'ENTREGA', numero: estado.paso === 'EMBARQUE',
-                    bultos: estado.paso === 'RECOJO' };
+    estado.info = { foto: pasoFoto, dni: false, numero: estado.paso === 'EMBARQUE',
+                    fotos: estado.paso === 'ENTREGA' ? (D.fotos_entrega || 4) : 0,
+                    bultos: estado.paso === 'RECOJO', carga: estado.paso === 'RECOJO', tipos: D.tipos_carga, llegada: null };
     if (conocido) { bien(); mostrar('ok', '✓', conocido.titulo, conocido.detalle + ' · sin señal: se enviará después'); }
     else { tono([660], 0.15); mostrar('amb', '?', 'Sin señal', 'Se guardará en el teléfono y se revisará al volver la conexión.'); }
     prepararResultado(true);
@@ -622,10 +696,35 @@
 
   // ---------------------------------------------------------------- foto (reducida a menos de 1 MB)
   $('tomar-foto').addEventListener('click', function () { $('foto').click(); });
+  // v1.117.59: la entrega pide varias fotos (las 4 de las guías); se ven en miniatura y se puede quitar una
+  function cuantasFotos() { return (estado.info && estado.info.fotos) || 0; }
+  function pintarFotos() {
+    var n = cuantasFotos(), cont = $('fotos-tomadas'); cont.innerHTML = '';
+    cont.classList.toggle('oculto', !n);
+    $('tomar-foto').disabled = false;
+    if (!n) return;
+    for (var k = 0; k < n; k++) {
+      var celda = document.createElement('div'), blob = estado.fotos[k];
+      if (blob) {
+        var img = document.createElement('img'); img.src = URL.createObjectURL(blob); img.alt = 'Foto ' + (k + 1);
+        var x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Quitar la foto ' + (k + 1));
+        x.addEventListener('click', (function (i) { return function () { estado.fotos.splice(i, 1); pintarFotos(); }; })(k));
+        celda.appendChild(img); celda.appendChild(x);
+      } else celda.textContent = String(k + 1);
+      cont.appendChild(celda);
+    }
+    $('tomar-foto').textContent = estado.fotos.length >= n ? 'Las ' + n + ' fotos están listas'
+      : 'Tomar foto ' + (estado.fotos.length + 1) + ' de ' + n;
+    $('tomar-foto').disabled = estado.fotos.length >= n;
+  }
   $('foto').addEventListener('change', function () {
     var f = this.files[0]; this.value = '';
     if (!f) return;
     reducir(f).then(function (blob) {
+      if (cuantasFotos()) {
+        if (estado.fotos.length < cuantasFotos()) estado.fotos.push(blob);
+        pintarFotos(); bien(); return;
+      }
       estado.foto = blob;
       var v = $('vista-foto'); v.src = URL.createObjectURL(blob); v.style.display = 'block';
       $('tomar-foto').textContent = 'Tomar otra foto';
@@ -672,11 +771,17 @@
   // ---------------------------------------------------------------- confirmar (con señal o en cola)
   $('confirmar').addEventListener('click', function () {
     var info = estado.info || {};
-    if (info.foto && !estado.foto) { mal(); $('foto').click(); return; }
+    var custodia = estado.paso === 'ENTREGA' && estado.destino === 'CUSTODIA';
+    if (info.fotos && !custodia && estado.fotos.length < info.fotos) { mal(); $('foto').click(); return; }
+    if (info.foto && !info.fotos && !estado.foto) { mal(); $('foto').click(); return; }
     var dni = $('dni').value.replace(/\D/g, '');
     if (info.dni && dni.length !== 8) { mal(); $('dni').focus(); return; }
-    var bultos = $('bultos').value.trim();
-    if (info.bultos && !(/^\d+$/.test(bultos) && +bultos >= 1)) {  // v1.117.35: obligatorio en el recojo
+    var bultos = $('bultos').value.trim(), carga = null;
+    if (info.carga) {  // v1.117.59: tipos de carga, peso y punto de llegada
+      carga = datosCarga();
+      if (!carga) { mal(); return; }
+      bultos = carga.bultos;
+    } else if (info.bultos && !(/^\d+$/.test(bultos) && +bultos >= 1)) {  // v1.117.35: obligatorio en el recojo
       mal(); $('pide-bultos').classList.add('error'); $('bultos').focus(); return;
     }
     $('pide-bultos').classList.remove('error');
@@ -684,10 +789,13 @@
       id_local: String(Date.now()) + Math.random().toString(16).slice(2, 8), paso: estado.paso, qr: estado.qr,
       id: estado.id || '', dni: dni, firma: info.dni && firmado ? firma.toDataURL('image/png') : '',
       latitud: estado.gps ? estado.gps.lat : '', longitud: estado.gps ? estado.gps.lng : '',
-      cuando: new Date().toISOString(), foto: estado.foto || null, titulo: $('resultado').querySelector('.titulo').textContent,
-      destino: estado.paso === 'LLEGADA' ? estado.destino : '',
+      cuando: new Date().toISOString(), foto: info.fotos ? null : estado.foto || null,
+      fotos: info.fotos && !custodia ? estado.fotos.slice() : [], titulo: $('resultado').querySelector('.titulo').textContent,
+      destino: estado.paso === 'LLEGADA' || estado.paso === 'ENTREGA' ? estado.destino : '',
       numero: info.numero ? $('numero').value.trim() : '',
       bultos: info.bultos ? bultos : '',
+      cargas: carga ? carga.cargas : '', peso: carga ? carga.peso : '', llegada_ok: carga ? carga.llegada_ok : '',
+      llegada_direccion: carga ? carga.llegada_direccion : '', llegada_ubigeo: carga ? carga.llegada_ubigeo : '',
       solicitud: estado.paso === 'RECOJO' && estado.sol ? String(estado.sol.solicitud) : '',
       grupo_destino: estado.paso === 'RECOJO' && estado.sol && estado.dest ? estado.dest.clave : ''
     };
@@ -713,7 +821,7 @@
   });
   function despues(ok) {
     $('pide-foto').classList.add('oculto'); $('pide-dni').classList.add('oculto'); $('confirmar').classList.add('oculto');
-    $('pide-numero').classList.add('oculto'); $('pide-bultos').classList.add('oculto');
+    $('pide-numero').classList.add('oculto'); $('pide-bultos').classList.add('oculto'); $('pide-carga').classList.add('oculto');
     $('al-llegar').classList.add('oculto');
     $('otra-vez').textContent = estado.fin ? 'Volver a mis solicitudes' : ok ? 'Escanear la siguiente' : 'Volver a escanear';
     if (estado.paso === 'RECOJO' && !estado.fin) pintarTerminar(estado.sol);
@@ -722,8 +830,9 @@
 
   function formulario(r) {
     var f = new FormData();
-    ['id_local', 'paso', 'qr', 'id', 'dni', 'firma', 'latitud', 'longitud', 'cuando', 'destino', 'numero', 'solicitud', 'grupo_destino', 'manual', 'bultos'].forEach(function (k) { f.append(k, r[k] || ''); });
+    ['id_local', 'paso', 'qr', 'id', 'dni', 'firma', 'latitud', 'longitud', 'cuando', 'destino', 'numero', 'solicitud', 'grupo_destino', 'manual', 'bultos', 'cargas', 'peso', 'llegada_ok', 'llegada_direccion', 'llegada_ubigeo'].forEach(function (k) { f.append(k, r[k] || ''); });
     if (r.foto) f.append('foto', r.foto, 'foto.jpg');
+    (r.fotos || []).forEach(function (b, i) { f.append('fotos', b, 'foto' + (i + 1) + '.jpg'); });  // v1.117.59
     return f;
   }
   function enviar(r) {
@@ -795,6 +904,62 @@
   setInterval(sincronizar, 30000);
   pintarRed(); pintarProblemas(); sincronizar();
   guardarLocal('ol-solicitudes', D.solicitudes || []); pintarSolicitudes(D.solicitudes || []);
+
+  // ---------------------------------------------------------------- v1.117.59: finalizar la ruta y despacho
+  function avisoDespacho(clase, titulo, detalle) {
+    var a = $('aviso-despacho'); if (!a) return;
+    a.className = 'resultado ' + clase; a.querySelector('.titulo').textContent = titulo;
+    a.querySelector('.detalle').textContent = detalle || '';
+  }
+  function pintarDespachos(lista) {
+    var cont = $('despachos'); if (!cont) return;
+    cont.innerHTML = '';
+    if (!lista || !lista.length) return;
+    var h = document.createElement('h1'); h.textContent = 'Listo para despacho'; cont.appendChild(h);
+    lista.forEach(function (d) {
+      var caja = document.createElement('div'); caja.className = 'item';
+      var t = document.createElement('b'); t.className = 'sol'; t.textContent = d.destino; caja.appendChild(t);
+      var l = document.createElement('small');
+      l.textContent = d.numero + ' · ' + d.listas + ' guía(s) · ' + d.bultos + ' bulto(s) · ' + d.agencia +
+        (d.esperan ? ' · ' + d.esperan + ' esperan otra ruta' : '');
+      caja.appendChild(l);
+      if (d.falta) { var f = document.createElement('small'); f.textContent = d.falta; f.style.color = 'var(--mal)'; caja.appendChild(f); }
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'grande'; b.style.marginTop = '12px';
+      b.textContent = 'Emitir guía remitente'; b.disabled = !!d.falta;
+      b.addEventListener('click', function () {
+        if (!navigator.onLine) { mal(); avisoDespacho('mal', 'Sin señal', 'La guía remitente se emite con conexión.'); return; }
+        b.disabled = true; b.textContent = 'Emitiendo…';
+        var f = new FormData(); f.append('grupo', d.id);
+        post(D.urls.emitir_grr, f).then(function (j) {
+          if (j.ok) { bien(); avisoDespacho('ok', 'Guía remitente emitida', j.mensaje); }
+          else { mal(); avisoDespacho('mal', j.mensaje, ''); }
+          pintarDespachos(j.despachos);
+        }).catch(function () { mal(); avisoDespacho('mal', 'No se pudo emitir', 'Revise la señal e intente otra vez.'); b.disabled = false; b.textContent = 'Emitir guía remitente'; });
+      });
+      caja.appendChild(b);
+      cont.appendChild(caja);
+    });
+  }
+  pintarDespachos(D.despachos || []);
+  if ($('finalizar-ruta')) {
+    $('finalizar-ruta').addEventListener('click', function () { ir('p-fin-ruta'); });
+    $('fin-ruta-si').addEventListener('click', function () {
+      var boton = this;
+      if (!navigator.onLine) { mal(); ir('p-inicio'); avisoDespacho('mal', 'Sin señal', 'Finalice la ruta cuando vuelva la conexión.'); return; }
+      boton.disabled = true; boton.textContent = 'Enviando…';
+      sincronizar().then(function () { return pendientesCola(); }).then(function (cola) {
+        if (cola.length) throw new Error('cola');  // primero se envía lo guardado sin señal
+        return post(D.urls.despacho, new FormData());
+      }).then(function (j) {
+        if (j.ok) { bien(); avisoDespacho('ok', 'Ruta enviada a despacho', j.mensaje); cargarSolicitudes(); }
+        else { mal(); avisoDespacho('mal', j.mensaje, ''); }
+        pintarDespachos(j.despachos);
+      }).catch(function (e) {
+        mal(); avisoDespacho('mal', e.message === 'cola' ? 'Faltan enviar recojos guardados sin señal' : 'No se pudo enviar',
+          'Espere a tener señal e intente otra vez.');
+      }).then(function () { boton.disabled = false; boton.textContent = 'Sí, finalizar y enviar a despacho'; ir('p-inicio'); });
+    });
+  }
 
   // ---------------------------------------------------------------- v1.117.16: punto de partida de la ruta (su casa)
   var botonSalida = $('mi-salida');

@@ -62,6 +62,12 @@ def pdf_con_qr(texto_qr, lineas=(), bits=8):
     return bytes(salida)
 
 
+def confirmar_llegadas(sol):
+    """v1.117.59: la guía transportista solo se emite con el punto de llegada confirmado."""
+    for g in srv.por_confirmar_llegada(sol):
+        srv.poner_llegada_grt(g, confirmar=True)
+
+
 def pdf_guia(serie, numero, url):
     """PDF de la guía que no es de SUNAT (formato propio del cliente): solo su QR y su número."""
     return pdf_con_qr(url, [f'GUIA DE REMISION REMITENTE ELECTRONICA {serie}-{int(numero):08d}', 'Representacion impresa'])
@@ -369,6 +375,7 @@ class RecojoPorDestinoTest(Base):
     def test_no_se_quita_la_que_ya_tiene_guia_transportista(self, _):
         from logistica.models import Conductor, Vehiculo
         g = srv.registrar_recojo(self.admin, URL_C, solicitud=self.sol, destino=self.tacna)
+        confirmar_llegadas(self.sol)
         srv.emitir_transportista_recojo(self.sol, self.admin, Vehiculo.objects.create(placa='A7A897'),
                                         Conductor.objects.create(numero_doc='44799506', nombres='Luis',
                                                                  apellidos='García', licencia='Q44799506'))
@@ -406,19 +413,19 @@ class TransportistaRecojoTest(Base):
                                                   licencia='Q44799506')
 
     def test_una_guia_transportista_por_punto_de_llegada(self):
+        """v1.117.59: ahora una por cada guía del cliente (antes, una por punto de llegada)."""
         for url, dest in ((URL_A, 'AREQUIPA|AREQUIPA'), (URL_B, 'AREQUIPA|AREQUIPA'), (URL_C, 'TACNA|TACNA')):
             srv.registrar_recojo(self.admin, url, solicitud=self.sol, destino=dest)
+        confirmar_llegadas(self.sol)
         emitidas = srv.emitir_transportista_recojo(self.sol, self.admin, self.vehiculo, self.conductor)
-        self.assertEqual(len(emitidas), 2)
-        a = next(g for g in emitidas if g.llegada_ubigeo == '040101')
-        self.assertEqual((a.tipo, a.serie), ('31', 'V001'))
+        self.assertEqual(len(emitidas), 3)
+        a = GuiaCliente.objects.get(numero='1').guia_transportista
+        self.assertEqual((a.tipo, a.serie, a.llegada_ubigeo), ('31', 'V001', '040101'))
         self.assertEqual(a.remitente, self.cliente)
         self.assertEqual((a.partida_ubigeo, a.partida_direccion), ('150114', 'Av. Los Frutales 450, La Molina'))
         self.assertEqual((a.vehiculo, a.conductor), (self.vehiculo, self.conductor))
-        self.assertEqual([i.descripcion for i in a.items.all()],
-                         ['MERCADERÍA SEGÚN GUÍA NRO. EG01-1', 'MERCADERÍA SEGÚN GUÍA NRO. EG01-2'])
-        self.assertEqual(sorted(d.numero for d in a.relacionados.all()), ['EG01-1', 'EG01-2'])
-        self.assertEqual(GuiaCliente.objects.get(numero='1').guia_transportista, a)
+        self.assertEqual([i.descripcion for i in a.items.all()], ['MERCADERÍA SEGÚN GUÍA NRO. EG01-1'])
+        self.assertEqual([d.numero for d in a.relacionados.all()], ['EG01-1'])
         with self.assertRaisesMessage(srv.ErrorOperador, 'No hay guías recogidas'):
             srv.emitir_transportista_recojo(self.sol, self.admin, self.vehiculo, self.conductor)
 
@@ -427,6 +434,7 @@ class TransportistaRecojoTest(Base):
                              for e in self.sol.entregas]
         self.sol.save(update_fields=['entregas'])
         srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino='AREQUIPA|AREQUIPA')
+        confirmar_llegadas(self.sol)
         [gr] = srv.emitir_transportista_recojo(self.sol, self.admin, self.vehiculo, self.conductor)
         self.assertEqual([i.descripcion for i in gr.items.all()],
                          ['MOCHILAS Y CARTUCHERAS SEGÚN GUÍA NRO. EG01-1'])
@@ -434,14 +442,14 @@ class TransportistaRecojoTest(Base):
     def test_solo_las_recogidas_y_desde_la_pantalla(self):
         with self.assertRaisesMessage(srv.ErrorOperador, 'No hay guías recogidas'):
             srv.emitir_transportista_recojo(self.sol, self.admin, self.vehiculo, self.conductor)
-        srv.registrar_recojo(self.admin, URL_C, solicitud=self.sol, destino='TACNA|TACNA')
+        g = srv.registrar_recojo(self.admin, URL_C, solicitud=self.sol, destino='TACNA|TACNA')
         self.client.force_login(self.admin)
         url = reverse('operador_logistico:solicitud', args=[self.sol.pk])
         r = self.client.get(url)
-        self.assertContains(r, 'Emitir guía transportista')
+        self.assertContains(r, 'Confirmar y emitir guía transportista')
         self.assertContains(r, 'Entregas del pedido')
         r = self.client.post(url, {'accion': 'transportista', 'vehiculo': self.vehiculo.pk,
-                                   'conductor': self.conductor.pk}, follow=True)
+                                   'conductor': self.conductor.pk, 'guia': g.pk, f'ok_{g.pk}': '1'}, follow=True)
         self.assertContains(r, 'Guía(s) transportista emitida(s): V001-')
         self.assertEqual(GuiaCliente.objects.exclude(guia_transportista=None).count(), 1)
 
@@ -729,6 +737,7 @@ class SeguimientoTest(TransportistaRecojoTest):
         g.refresh_from_db()
         self.assertEqual((g.bultos, g.estado.codigo), (17, 'CONFIRMADO'))
         self.assertTrue(g.bitacora.filter(detalle='Recojo en el almacén del cliente · 17 bulto(s)').exists())
+        confirmar_llegadas(self.sol)
         [gr] = srv.emitir_transportista_recojo(self.sol, self.admin, self.vehiculo, self.conductor)
         self.assertEqual((gr.numero_bultos, [i.cantidad for i in gr.items.all()]), (17, [17]))
 
@@ -818,11 +827,13 @@ class TransporteDeLaRutaTest(TransportistaRecojoTest):
                                                          f'{dia:%d/%m/%Y}').exists())
         self.assertEqual(srv.transporte_del_recojo(self.sol), (self.vehiculo, self.conductor))
         srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino='AREQUIPA|AREQUIPA')
+        confirmar_llegadas(self.sol)
         [gr] = srv.emitir_transportista_recojo(self.sol, self.admin)  # sin volver a elegirlos
         self.assertEqual((gr.vehiculo, gr.conductor), (self.vehiculo, self.conductor))
 
     def test_sin_ruta_ni_eleccion_los_pide(self):
         srv.registrar_recojo(self.admin, URL_A, solicitud=self.sol, destino='AREQUIPA|AREQUIPA')
+        confirmar_llegadas(self.sol)
         with self.assertRaisesMessage(srv.ErrorOperador, 'Elija el vehículo y el conductor'):
             srv.emitir_transportista_recojo(self.sol, self.admin)
 
