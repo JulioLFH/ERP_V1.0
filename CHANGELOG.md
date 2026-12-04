@@ -3,6 +3,11 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.61 — 04/12/2026 · Pagos: tolerancia de ±1 configurable, el exceso queda como anticipo al proveedor
+- Nuevo parámetro en **Ajustes › Empresa: «Tolerancia de pagos (±)»**, por defecto **1.00** (0 = no se acepta pagar de más).
+- En **Tesorería › Pagos**, si se paga de más sobre el saldo de una factura del proveedor dentro de esa tolerancia (p. ej. una detracción redondeada a 8,175 sobre 8,174), a la factura se aplica su saldo y el **exceso queda como anticipo al proveedor**, con la misma cuenta, fecha y N° de operación (se aplica después desde Tesorería › Anticipos). En el banco ambos movimientos suman lo pagado.
+- Fuera de la tolerancia se sigue rechazando, y el mensaje indica la tolerancia vigente. Cobranzas y letras no cambian.
+
 ## v1.117.60 — 04/12/2026 · Operador logístico: carga y guía transportista por guía, despacho por ruta y entrega con 4 fotos
 - **Recojo con su carga**: al escanear cada guía el operador elige el tipo de carga (**sacos / paquetes, cajas, toppers**; varios tipos por guía, con su cantidad) y el **peso en kilos**, que viene sugerido de la guía del cliente y se puede cambiar. Los bultos son la suma de las cantidades.
 - **Una guía transportista por cada guía del cliente**, emitida al recoger. Su **punto de llegada** se sugiere de la guía del cliente y se puede editar (en el celular o en la solicitud). Solo se emite cuando alguien **confirma que es correcto** (el operador al recoger o cualquier usuario de administración); sin confirmar queda pendiente en la solicitud. Cada tipo de carga va como una línea de la guía.

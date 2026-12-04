@@ -319,7 +319,7 @@ PARAMETROS_MODELO = (
     'igv_tasa', 'permitir_stock_negativo', 'fuente_tipo_cambio', 'bloquear_deuda_vencida', 'dias_gracia',
     'exigir_orden_compra', 'oc_directa_con_contrato', 'presupuesto_solped', 'tope_diferencias_inventario',
     'tolerancia_cantidad', 'tolerancia_precio', 'tolerancia_total', 'tolerancia_cantidad_pct', 'tolerancia_precio_pct',
-    'tolerancia_total_pct', 'alerta_precio_pct', 'exigir_doble_factor', 'clave_largo_minimo', 'clave_mayuscula',
+    'tolerancia_total_pct', 'tolerancia_pago', 'alerta_precio_pct', 'exigir_doble_factor', 'clave_largo_minimo', 'clave_mayuscula',
     'clave_numero', 'clave_simbolo', 'clave_vence_dias', 'clave_historial', 'intentos_bloqueo', 'minutos_inactividad',
     'aviso_equipo_nuevo', 'dias_escalamiento', 'segregacion_estricta')
 

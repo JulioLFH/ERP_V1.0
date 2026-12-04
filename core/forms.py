@@ -265,6 +265,12 @@ class EmpresaForm(UbigeoMixin, BootstrapMixin, forms.ModelForm):
         if not self.instance.logo:
             self.fields.pop('quitar_logo')
 
+    def clean_tolerancia_pago(self):
+        valor = self.cleaned_data.get('tolerancia_pago')
+        if valor is not None and valor < 0:
+            raise forms.ValidationError('No puede ser negativa (0 = no se acepta pagar de más).')
+        return valor
+
     def clean_logo_archivo(self):  # hasta LOGO_MAXIMO (5 MB)
         archivo = self.cleaned_data.get('logo_archivo')
         if archivo:

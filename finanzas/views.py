@@ -12,7 +12,7 @@ from django.views.generic import CreateView, UpdateView
 
 from compras.models import Compra
 from core.forms import periodo_cerrado
-from core.models import D0, Tercero, r2
+from core.models import D0, Empresa, Tercero, r2
 from core.utils import a_fecha, excel_response, fmt_fecha, leer_excel, rango_por_defecto
 from core.views import FormGenerico
 from ventas.models import Venta
@@ -318,6 +318,8 @@ def cobrar_pagar(request, modo):
         data = form.cleaned_data
         creados = []
         errores = []
+        excesos = []
+        tolerancia_pago = Empresa.actual().tolerancia_pago if modo == 'pago' else D0
         with transaction.atomic():
             for l in letras:
                 valor = request.POST.get(f'letra_{l.pk}', '').strip()
@@ -349,9 +351,17 @@ def cobrar_pagar(request, modo):
                     continue
                 if monto <= 0:
                     continue
+                exceso = D0
                 if monto > d.saldo:
-                    errores.append(f'{d}: el monto supera el saldo ({d.saldo})')
-                    continue
+                    # v1.117.61: en Pagos, un exceso dentro de la tolerancia (Ajustes › Empresa) se acepta: al
+                    # comprobante se aplica su saldo y lo demás queda como anticipo al proveedor (mismo N° de operación)
+                    exceso = monto - d.saldo
+                    if modo != 'pago' or exceso > tolerancia_pago or d.moneda != data['cuenta'].moneda:
+                        errores.append(f'{d}: el monto supera el saldo ({d.saldo})' + (
+                            f'; la tolerancia de pagos es ±{tolerancia_pago:,.2f} (Ajustes › Empresa)'
+                            if modo == 'pago' and d.moneda == data['cuenta'].moneda else ''))
+                        continue
+                    monto = d.saldo
                 if getattr(d, 'pago_bloqueado', False):
                     errores.append(f'{d}: pago bloqueado por Compras ({d.motivo_bloqueo_pago}). Se paga cuando '
                                    f'Compras lo libere.')
@@ -370,6 +380,13 @@ def cobrar_pagar(request, modo):
                     monto=_monto_en_cuenta(monto, d, data['cuenta'], data['fecha'], data['es_detraccion']),
                     monto_doc=monto, glosa=data['glosa'] or f'{cfg["concepto"].title()} {d}', creado_por=request.user,
                     **{cfg['fk']: d}))
+                if exceso:
+                    creados.append(Movimiento.objects.create(
+                        cuenta=data['cuenta'], fecha=data['fecha'], tipo=cfg['tipo'], concepto='ANTICIPO',
+                        medio_pago=data['medio_pago'], numero_operacion=data['numero_operacion'], tercero=tercero,
+                        monto=exceso, glosa=f'Exceso pagado sobre {d} (tolerancia de pagos): anticipo al proveedor',
+                        creado_por=request.user))
+                    excesos.append(f'{d}: {data["cuenta"].simbolo} {exceso:,.2f}')
             if modo == 'pago' and creados and not errores:  # v1.117.0: reglas de aprobación de pagos
                 from .propuesta_pagos import error_pago_directo
                 if error_pago_directo(creados):
@@ -406,6 +423,9 @@ def cobrar_pagar(request, modo):
         else:
             total = sum(m.monto for m in creados)
             messages.success(request, f'{len(creados)} movimiento(s) registrados por {total:,.2f}.')
+            if excesos:
+                messages.info(request, 'Pagado de más, dentro de la tolerancia: quedó como anticipo al proveedor '
+                                       '(Tesorería › Anticipos) — ' + '; '.join(excesos) + '.')
             if doc_ini:
                 return redirect('ventas:detalle' if modo == 'cobranza' else 'compras:detalle', doc_ini.pk)
             return redirect('finanzas:movimientos')
@@ -414,7 +434,8 @@ def cobrar_pagar(request, modo):
         'cfg': cfg, 'modo': modo, 'form': form, 'tercero': tercero, 'pendientes': pendientes, 'letras': letras,
         'anticipos': anticipos, 'doc_ini': doc_ini, 'cheque': cheque,
         'fuente': 'clientes' if modo == 'cobranza' else 'proveedores',
-        'detraccion': request.GET.get('detraccion') == '1'})
+        'detraccion': request.GET.get('detraccion') == '1',
+        'tolerancia_pago': Empresa.actual().tolerancia_pago if modo == 'pago' else D0})
 
 
 @login_required

@@ -123,6 +123,11 @@ class Empresa(models.Model):
     tolerancia_total_pct = models.DecimalField(
         'Tolerancia del monto total (±%)', max_digits=5, decimal_places=2, default=Decimal('0'),
         help_text='0 = solo el importe. Con ambos vale el más estricto')
+    tolerancia_pago = models.DecimalField(
+        'Tolerancia de pagos (±)', max_digits=10, decimal_places=2, default=Decimal('1'),
+        help_text='Tesorería › Pagos: si se paga hasta este importe de más sobre el saldo de la factura del '
+                  'proveedor (p. ej. una detracción redondeada hacia arriba), el exceso queda como anticipo al '
+                  'proveedor. 0 = no se acepta pagar de más')
     DECIMALES_COSTO = [('AUTO', 'Automático: 2, o 4 si el costo es menor a 1'), ('2', '2 decimales'),
                        ('4', '4 decimales')]
     decimales_costo = models.CharField(
