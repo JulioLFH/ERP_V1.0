@@ -3,6 +3,12 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.64 — 05/12/2026 · Soporte: aviso cuando soporte responde su ticket; correos sin «responder a»
+- Cuando soporte responde uno de sus tickets, el usuario ve el aviso en la **campana** de la barra superior («Soporte respondió su ticket», con el código y el asunto; si son varios, lleva a la lista filtrada).
+- En el menú del usuario aparece un contador junto a **Soporte y tickets** (y un punto en el ícono del usuario); en la lista, los tickets con **«Respuesta nueva»** y el filtro «Con respuesta nueva de soporte».
+- Al abrir el ticket, las respuestas nuevas se marcan con **«Nueva»** y el aviso desaparece. Solo avisa al autor del ticket; si el usuario ya había escrito después de la respuesta, no la cuenta como nueva.
+- **Correos del ERP sin «responder a»**: los correos (recuperación de contraseña, comprobantes, avisos…) llevan solo el remitente y los destinatarios; ya no ponen el correo de la empresa como «responder a».
+
 ## v1.117.63 — 04/12/2026 · Compras: casilla «Sin retención de 4ta» en los recibos por honorarios
 - Con **% Retención en 0**, un recibo por honorarios de **más de S/ 1,500** lleva al guardar la retención de 4ta categoría del **8 %** (por eso el formulario mostraba 0 y el recibo guardado, p. ej. «Retención -1,200.00» sobre 15,000). Ahora el formulario lo explica debajo del campo.
 - Nueva casilla **«Sin retención de 4ta»** en el comprobante de compra: márquela cuando el recibo electrónico no tenga retención (el emisor tiene suspensión de 4ta categoría); el recibo queda sin retención y el neto a pagar es el total.

@@ -241,8 +241,34 @@ def calcular(user):
         alertas += _alertas_sunat(hoy)
     if user.is_superuser:
         alertas += _alertas_seguridad()
+    alertas += _alertas_soporte(user)
     orden = {'danger': 0, 'warning': 1, 'info': 2}
     return sorted(alertas, key=lambda a: orden[a['nivel']])
+
+
+def _alertas_soporte(user):
+    """v1.117.64: soporte respondió tickets del usuario que aún no abrió (para todos los usuarios). La campana nunca
+    falla por esto: si la central de tickets no responde, sigue sin este aviso."""
+    from soporte import avisos
+    try:
+        nuevos = avisos.sin_leer(user)
+    except Exception:  # noqa: BLE001 — base central caída, sin migrar o no disponible (también en pruebas)
+        import logging
+        logging.getLogger(__name__).warning('No se pudieron revisar las respuestas de soporte', exc_info=True)
+        return []
+    if not nuevos:
+        return []
+    n = len(nuevos)
+    if n == 1:
+        t = nuevos[0]
+        a = _alerta('warning', 'bi-life-preserver', 'Soporte respondió su ticket', f'{t.codigo} · {t.titulo}',
+                    reverse('soporte:detalle', args=[t.pk]), 1)
+    else:
+        a = _alerta('warning', 'bi-life-preserver', 'Soporte respondió sus tickets',
+                    f'{n} tickets con respuestas nuevas que aún no ha visto.',
+                    reverse('soporte:lista') + '?estado=nuevas', n)
+    a['clave'] = 'soporte'
+    return [a]
 
 
 def _alertas_sunat(hoy):
@@ -552,6 +578,7 @@ def resumen_json(request):
     """Para la campana de la barra superior (se pide en segundo plano)."""
     alertas = de_usuario(request.user)
     return JsonResponse({'total': len(alertas), 'urgentes': sum(1 for a in alertas if a['nivel'] == 'danger'),
+                         'soporte': sum(a['cantidad'] for a in alertas if a.get('clave') == 'soporte'),
                          'alertas': [{k: (str(v) if isinstance(v, Decimal) else v) for k, v in a.items()}
                                      for a in alertas[:8]]})
 

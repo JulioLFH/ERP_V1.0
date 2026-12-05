@@ -426,6 +426,13 @@ document.querySelectorAll('input[data-sigue-fecha]').forEach((contable) => {
       badge.classList.remove('d-none');
       badge.classList.add(d.urgentes ? 'text-bg-danger' : 'text-bg-warning');
     }
+    // v1.117.64: respuestas nuevas de soporte, también en el menú del usuario › Soporte y tickets
+    const soporte = document.getElementById('soporte-n');
+    if (soporte && d.soporte) {
+      soporte.textContent = d.soporte;
+      soporte.classList.remove('d-none');
+      document.getElementById('usuario-aviso')?.classList.remove('d-none');
+    }
     if (!d.alertas.length) {
       const vacio = document.createElement('div');
       vacio.className = 'p-3 small text-muted';

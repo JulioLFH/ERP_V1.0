@@ -21,6 +21,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 
+from . import avisos
 from .models import Adjunto, Comentario, Ticket
 
 log = logging.getLogger(__name__)
@@ -72,6 +73,15 @@ def _visibles(request, ver_grupo=False):
     if alcance == 'propios':
         qs = qs.filter(usuario=request.user.get_username())
     return qs
+
+
+def _sin_leer(request):
+    """Ids de los tickets del usuario con respuestas de soporte nuevas (v1.117.64)."""
+    try:
+        return {t.pk for t in avisos.sin_leer(request.user)}
+    except DatabaseError:
+        log.warning('No se pudieron revisar las respuestas nuevas de soporte', exc_info=True)
+        return set()
 
 
 def _ticket(request, pk):
@@ -167,8 +177,11 @@ def lista(request):
         base = _visibles(request, ver_grupo)
         qs = base
         estado = request.GET.get('estado', 'abiertos')
+        nuevas = _sin_leer(request)
         if estado == 'abiertos':
             qs = qs.filter(estado__in=Ticket.ABIERTOS)
+        elif estado == 'nuevas':  # v1.117.64: con respuestas de soporte que el usuario aún no vio
+            qs = qs.filter(pk__in=nuevas)
         elif estado:
             qs = qs.filter(estado=estado)
         if request.GET.get('tipo'):
@@ -186,7 +199,8 @@ def lista(request):
         return _sin_central(request)
     return render(request, 'soporte/lista.html', {
         'page_obj': pagina, 'estados': Ticket.ESTADOS, 'tipos': Ticket.TIPOS, 'estado': estado, 'resumen': resumen,
-        'alcance': alcance, 'ver_grupo': ver_grupo, 'abiertos': sum(resumen[e] for e in Ticket.ABIERTOS)})
+        'alcance': alcance, 'ver_grupo': ver_grupo, 'abiertos': sum(resumen[e] for e in Ticket.ABIERTOS),
+        'nuevas': nuevas})
 
 
 @login_required
@@ -256,6 +270,14 @@ def detalle(request, pk):
         adjuntos = [a for a in t.adjuntos.defer('contenido') if a.comentario_id is None]
     except DatabaseError:
         return _sin_central(request, 'soporte:lista')
+    # v1.117.64: resalta las respuestas de soporte que el autor aún no vio y deja el ticket como leído
+    try:
+        corte = avisos.corte_de(request.user, t, comentarios)
+        for c in comentarios:
+            c.nuevo = corte is not None and c.de_soporte and c.creado > corte
+        avisos.marcar_visto(request.user, t)
+    except DatabaseError:
+        log.warning('No se pudo guardar la lectura del ticket %s', t.codigo, exc_info=True)
     from core.modulos import POR_CLAVE
     return render(request, 'soporte/detalle.html', {
         't': t, 'comentarios': comentarios, 'adjuntos': adjuntos, 'ajeno': t.usuario != request.user.get_username(),

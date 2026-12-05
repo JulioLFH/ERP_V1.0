@@ -60,7 +60,7 @@
         </div>
       </li>
       <li class="nav-item dropdown">
-        <a class="nav-link dropdown-toggle px-2" href="#" data-bs-toggle="dropdown"><i class="bi bi-person-circle"></i> <span class="d-none d-md-inline">{{ user.get_full_name|default:user.get_username }}</span></a>
+        <a class="nav-link dropdown-toggle px-2" href="#" data-bs-toggle="dropdown"><span class="position-relative d-inline-block"><i class="bi bi-person-circle"></i><span class="position-absolute top-0 start-100 translate-middle p-1 bg-warning border border-light rounded-circle d-none" id="usuario-aviso" title="Soporte respondió su ticket"></span></span> <span class="d-none d-md-inline">{{ user.get_full_name|default:user.get_username }}</span></a>
         <ul class="dropdown-menu dropdown-menu-end shadow-sm position-absolute">
           <li><a class="dropdown-item" href="{% url 'home' %}"><i class="bi bi-grid-3x3-gap me-2"></i>Aplicaciones</a></li>
           {% if ve_panel_grupo %}<li><a class="dropdown-item" href="{% url 'grupo_panel' %}"><i class="bi bi-buildings me-2"></i>Panel del grupo</a></li>{% endif %}
@@ -72,7 +72,7 @@
           <li><a class="dropdown-item" href="{% url 'seguridad' %}"><i class="bi bi-shield-lock me-2"></i>Verificación en dos pasos</a></li>
           {% if user.is_superuser %}<li><a class="dropdown-item" href="{% url 'api_claves' %}"><i class="bi bi-plug me-2"></i>Claves de API</a></li>{% endif %}
           {% if admin_django %}<li><a class="dropdown-item" href="{% url 'admin:index' %}"><i class="bi bi-shield-lock me-2"></i>Administración avanzada</a></li>{% endif %}
-          <li><a class="dropdown-item" href="{% url 'soporte:lista' %}"><i class="bi bi-life-preserver me-2"></i>Soporte y tickets</a></li>
+          <li><a class="dropdown-item" href="{% url 'soporte:lista' %}"><i class="bi bi-life-preserver me-2"></i>Soporte y tickets<span class="badge rounded-pill text-bg-primary ms-2 d-none" id="soporte-n" title="Tickets con respuestas nuevas de soporte"></span></a></li>
           <li><hr class="dropdown-divider"></li>
           <li><span class="dropdown-item-text small text-muted">{{ erp_nombre }} versión {{ erp_version }}</span></li>
           <li><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="dropdown-item"><i class="bi bi-box-arrow-right me-2"></i>Salir</button></form></li>

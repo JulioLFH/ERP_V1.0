@@ -21,8 +21,8 @@
 
     <h6 class="fw-semibold">Conversación</h6>
     {% for c in comentarios %}
-    <div class="card mb-2 {% if c.de_soporte %}border-primary{% endif %}"><div class="card-body py-2">
-      <div class="small mb-1">{% if c.de_soporte %}<span class="badge text-bg-primary">Soporte Ceiba</span> {% endif %}<b>{{ c.autor_nombre|default:c.autor }}</b> <span class="text-muted">· {{ c.creado|date:'d/m/Y H:i' }}</span></div>
+    <div class="card mb-2 {% if c.de_soporte %}border-primary{% endif %}{% if c.nuevo %} border-2 shadow-sm{% endif %}"><div class="card-body py-2">
+      <div class="small mb-1">{% if c.de_soporte %}<span class="badge text-bg-primary">Soporte Ceiba</span> {% endif %}{% if c.nuevo %}<span class="badge text-bg-warning">Nueva</span> {% endif %}<b>{{ c.autor_nombre|default:c.autor }}</b> <span class="text-muted">· {{ c.creado|date:'d/m/Y H:i' }}</span></div>
       <div style="white-space:pre-wrap">{{ c.texto }}</div>
       {% for a in c.adjuntos.all %}<a class="btn btn-sm btn-outline-secondary mt-2 me-1" href="{% url 'soporte:adjunto' a.pk %}"><i class="bi bi-paperclip"></i> {{ a.nombre }}</a>{% endfor %}
     </div></div>

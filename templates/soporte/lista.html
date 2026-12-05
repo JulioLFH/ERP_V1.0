@@ -14,6 +14,11 @@
     <a class="btn btn-sm btn-primary" href="{% url 'soporte:nuevo' %}"><i class="bi bi-plus-lg"></i> Nuevo ticket</a>
   </div>
 </div>
+{% if nuevas and estado != 'nuevas' %}
+<div class="alert alert-primary d-flex align-items-center gap-2 py-2"><i class="bi bi-chat-left-dots fs-5"></i>
+  <div class="flex-grow-1">Soporte respondió {% if nuevas|length == 1 %}1 de sus tickets{% else %}{{ nuevas|length }} de sus tickets{% endif %} y aún no lo{{ nuevas|length|pluralize }} ha visto.</div>
+  <a class="btn btn-sm btn-primary" href="?estado=nuevas">Ver respuesta{{ nuevas|length|pluralize }}</a></div>
+{% endif %}
 <div class="row g-2 mb-3">
   <div class="col-6 col-md-2"><a class="text-decoration-none" href="?estado=abiertos{% if ver_grupo %}&ver=grupo{% endif %}"><div class="kpi"><div class="label">En curso</div><div class="value {% if abiertos %}text-primary{% endif %}">{{ abiertos }}</div></div></a></div>
   {% for v, t in estados %}<div class="col-6 col-md-2"><a class="text-decoration-none" href="?estado={{ v }}{% if ver_grupo %}&ver=grupo{% endif %}"><div class="kpi"><div class="label">{{ t }}</div><div class="value {% if v == 'ESPERA' %}{% for k, n in resumen.items %}{% if k == v and n %}text-warning{% endif %}{% endfor %}{% endif %}">{% for k, n in resumen.items %}{% if k == v %}{{ n }}{% endif %}{% endfor %}</div></div></a></div>{% endfor %}
@@ -25,6 +30,7 @@
       <div class="col-auto"><select name="estado" class="form-select form-select-sm" data-sin-buscador>
         <option value="abiertos" {% if estado == 'abiertos' %}selected{% endif %}>En curso (sin resolver)</option>
         <option value="" {% if not estado %}selected{% endif %}>Todos</option>
+        <option value="nuevas" {% if estado == 'nuevas' %}selected{% endif %}>Con respuesta nueva de soporte</option>
         {% for v, t in estados %}<option value="{{ v }}" {% if estado == v %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
       <div class="col-auto"><select name="tipo" class="form-select form-select-sm" data-sin-buscador><option value="">Todos los tipos</option>
         {% for v, t in tipos %}<option value="{{ v }}" {% if request.GET.tipo == v %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
@@ -36,7 +42,7 @@
     <thead><tr><th>Código</th><th>Asunto</th><th>Tipo</th><th>Prioridad</th>{% if ver_grupo %}<th>Empresa</th>{% endif %}{% if alcance != 'propios' %}<th>Usuario</th>{% endif %}<th>Actualizado</th><th>Estado</th></tr></thead>
     <tbody>{% for t in page_obj %}<tr>
       <td class="text-nowrap"><a href="{% url 'soporte:detalle' t.pk %}">{{ t.codigo }}</a></td>
-      <td><a href="{% url 'soporte:detalle' t.pk %}" class="text-body">{{ t.titulo|truncatechars:90 }}</a></td>
+      <td><a href="{% url 'soporte:detalle' t.pk %}" class="text-body{% if t.pk in nuevas %} fw-semibold{% endif %}">{{ t.titulo|truncatechars:90 }}</a>{% if t.pk in nuevas %} <span class="badge text-bg-primary"><i class="bi bi-chat-left-dots"></i> Respuesta nueva</span>{% endif %}</td>
       <td>{% if t.tipo == 'PROBLEMA' %}<span class="badge text-bg-danger">Problema</span>{% elif t.tipo == 'DESARROLLO' %}<span class="badge text-bg-primary">Desarrollo</span>{% elif t.tipo == 'CONSULTA' %}<span class="badge text-bg-info">Consulta</span>{% else %}<span class="badge text-bg-secondary">Otro</span>{% endif %}</td>
       <td>{% if t.prioridad == 'URGENTE' %}<span class="text-danger fw-semibold">Urgente</span>{% elif t.prioridad == 'ALTA' %}<span class="text-warning fw-semibold">Alta</span>{% else %}{{ t.get_prioridad_display }}{% endif %}</td>
       {% if ver_grupo %}<td>{{ t.empresa_nombre|truncatechars:35 }}</td>{% endif %}

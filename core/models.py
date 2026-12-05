@@ -2606,3 +2606,20 @@ class CronogramaSunat(models.Model):
 
     def __str__(self):
         return f'Cronograma SUNAT {self.periodo[4:]}/{self.periodo[:4]}'
+
+
+class TicketVisto(models.Model):
+    """v1.117.64: cuándo vio el usuario por última vez cada ticket de soporte, para avisarle de las respuestas nuevas.
+    Los tickets viven en la base central compartida con el Helpdesk (app soporte); esto se guarda en la base de la
+    empresa, sin claves foráneas (el ticket está en otra base), con el usuario como texto, igual que en el ticket."""
+    usuario = models.CharField(max_length=150)
+    ticket_id = models.PositiveBigIntegerField()
+    visto = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['usuario', 'ticket_id'], name='ticket_visto_unico')]
+        verbose_name = 'ticket visto'
+        verbose_name_plural = 'tickets vistos'
+
+    def __str__(self):
+        return f'{self.usuario} · TK-{self.ticket_id:06d}'

@@ -58,8 +58,8 @@ def enviar(destinatarios, asunto, plantilla, contexto, adjuntos=None, solo_ceiba
                               username=cfg.usuario or None, password=cfg.clave or None,
                               use_tls=cfg.seguridad == 'TLS', use_ssl=cfg.seguridad == 'SSL', timeout=20)
     mensaje = EmailMultiAlternatives(asunto, strip_tags(html), remitente, destinatarios,
-                                     bcc=[cfg.copia] if cfg.copia else None, connection=conexion,
-                                     reply_to=[empresa.email] if empresa.email else None)
+                                     bcc=[cfg.copia] if cfg.copia else None, connection=conexion)
+    # v1.117.64: sin «responder a» (Reply-To): el correo lleva solo el remitente y los destinatarios
     mensaje.attach_alternative(html, 'text/html')
     for nombre, contenido, tipo in adjuntos or []:
         mensaje.attach(nombre, contenido, tipo)
