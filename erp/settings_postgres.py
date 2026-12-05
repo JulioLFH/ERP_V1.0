@@ -138,8 +138,9 @@ SESSION_COOKIE_NAME = f'{_COOKIE}_sesion'  # no se mezcla con las sesiones de la
 CSRF_COOKIE_NAME = f'{_COOKIE}_csrf'
 # caché compartida por los procesos del servidor (servir.py atiende con varios): el inicio de sesión corporativo,
 # los tokens de SUNAT, los avisos de envío repetido y los límites de intentos valen igual en todos. Una carpeta por
-# instalación (PG_COOKIE), como las cookies.
-CACHES = {'default': {'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+# instalación (PG_COOKIE), como las cookies. v1.117.62: CacheArchivos reintenta si Windows tiene el archivo bloqueado
+# por otro proceso (PermissionError en /progreso/) en lugar de dar error 500.
+CACHES = {'default': {'BACKEND': 'erp.cache_archivos.CacheArchivos',
                       'LOCATION': str(BASE_DIR / '.cache_ceiba' / (
                           'pruebas' if 'test' in __import__('sys').argv[1:2] else _COOKIE)),
                       'KEY_FUNCTION': 'erp.empresas.clave_cache',
