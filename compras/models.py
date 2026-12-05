@@ -149,7 +149,12 @@ class Compra(ComprobanteBase):
     doc_referencia = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True,
                                        related_name='notas', verbose_name='Doc. que modifica (NC/ND)')
     ingresar_almacen = models.BooleanField('Ingresar a almacén', default=True)
-    fecha_ingreso = models.DateField('Ingreso de la mercadería', null=True, blank=True, editable=False,
+    # v1.117.63: con % retención 0 un recibo por honorarios de más de S/ 1,500 lleva el 8 % automático; esto lo
+    # evita cuando el recibo no tiene retención (el emisor tiene suspensión de 4ta categoría)
+    sin_retencion_cuarta = models.BooleanField(
+        'Sin retención de 4ta', default=False,
+        help_text='Recibo por honorarios que no tiene retención (suspensión de 4ta categoría)')
+    fecha_ingreso =models.DateField('Ingreso de la mercadería', null=True, blank=True, editable=False,
                                      help_text='Base del vencimiento cuando viene de una orden de compra')
     centro_costo = models.ForeignKey('contabilidad.CentroCosto', on_delete=models.PROTECT, null=True, blank=True,
                                      verbose_name='Centro de costo')
@@ -234,8 +239,11 @@ class Compra(ComprobanteBase):
             self.percepcion_monto = r2(self.total * self.percepcion_pct / 100) if self.percepcion_pct else Decimal('0')
         if self.ajuste_redondeo:  # redondeo del proveedor: el total es el de su factura
             self.total += self.ajuste_redondeo
-        # Recibo por honorarios: retención de 4ta categoría del 8% si supera S/ 1,500
-        if self.tipo_comprobante == '02' and not self.retencion_pct and self.total * self.tipo_cambio > 1500:
+        # Recibo por honorarios: retención de 4ta categoría del 8% si supera S/ 1,500, salvo que el recibo no la
+        # tenga (suspensión de 4ta: «Sin retención de 4ta»)
+        if self.tipo_comprobante == '02' and self.sin_retencion_cuarta:
+            self.retencion_monto = Decimal('0')
+        elif self.tipo_comprobante == '02' and not self.retencion_pct and self.total * self.tipo_cambio > 1500:
             from core.models import r2
             self.retencion_monto = r2(self.total * 8 / 100)
 

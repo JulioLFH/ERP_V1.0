@@ -3,6 +3,11 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.63 — 04/12/2026 · Compras: casilla «Sin retención de 4ta» en los recibos por honorarios
+- Con **% Retención en 0**, un recibo por honorarios de **más de S/ 1,500** lleva al guardar la retención de 4ta categoría del **8 %** (por eso el formulario mostraba 0 y el recibo guardado, p. ej. «Retención -1,200.00» sobre 15,000). Ahora el formulario lo explica debajo del campo.
+- Nueva casilla **«Sin retención de 4ta»** en el comprobante de compra: márquela cuando el recibo electrónico no tenga retención (el emisor tiene suspensión de 4ta categoría); el recibo queda sin retención y el neto a pagar es el total.
+- Para corregir un recibo ya registrado: **Editar**, marcar la casilla y guardar (si aún no tiene pagos). Solo aplica a recibos por honorarios; no se puede marcar junto con un % de retención.
+
 ## v1.117.62 — 04/12/2026 · Sistema: ya no salta «PermissionError» al consultar el avance de un proceso
 - En Windows, cuando dos procesos del servidor tocaban a la vez el mismo archivo de la caché (por ejemplo la barra de avance, que se consulta cada segundo), uno recibía **«PermissionError: [Errno 13] Permission denied … .djcache»** y la página daba error (y llegaba el aviso de incidencia por correo).
 - Ahora la caché reintenta unas veces con una espera muy corta; si el archivo sigue ocupado, lo trata como si no estuviera (la barra de avance se actualiza en la siguiente consulta). Ya no hay error ni aviso.

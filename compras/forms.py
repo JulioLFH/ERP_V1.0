@@ -17,7 +17,7 @@ class CompraForm(BootstrapMixin, forms.ModelForm):
         model = Compra
         fields = ['tipo_comprobante', 'serie', 'numero', 'tercero', 'fecha_emision', 'fecha_vencimiento', 'periodo',
                   'clasificacion', 'forma_pago', 'moneda', 'tipo_cambio', 'tipo_operacion', 'detraccion_pct',
-                  'detraccion_constancia', 'detraccion_fecha', 'retencion_pct', 'percepcion_pct', 'icbper', 'otros_cargos', 'orden_compra', 'doc_referencia',
+                  'detraccion_constancia', 'detraccion_fecha', 'retencion_pct', 'sin_retencion_cuarta', 'percepcion_pct', 'icbper', 'otros_cargos', 'orden_compra', 'doc_referencia',
                   'ingresar_almacen', 'almacen', 'centro_costo', 'cuenta_contable', 'destino_igv', 'valor_aduana',
                   'igv_importacion', 'glosa']
         widgets = {'glosa': forms.Textarea(attrs={'rows': 2})}
@@ -39,8 +39,11 @@ class CompraForm(BootstrapMixin, forms.ModelForm):
         self.fields['centro_costo'].queryset = CentroCosto.para_formulario(self)
         self.fields['valor_aduana'].required = False  # solo la DUA (tipo 50)
         self.fields['destino_igv'].required = False  # vacío = operaciones gravadas
+        self.fields['retencion_pct'].help_text = ('Recibo por honorarios: con 0, si supera S/ 1,500 se retiene el 8 % '
+                                                  'al guardar; si el recibo no tiene retención marque «Sin retención '
+                                                  'de 4ta»')
         if not self.instance.pk:
-            self.fields['detraccion_pct'].help_text = ('0 = el % del producto, si la factura supera S/ 700 '
+            self.fields['detraccion_pct'].help_text =('0 = el % del producto, si la factura supera S/ 700 '
                                                        '(Productos › Detracción)')
 
     def clean_valor_aduana(self):
@@ -54,6 +57,10 @@ class CompraForm(BootstrapMixin, forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        if data.get('tipo_comprobante') != '02':  # solo aplica a recibos por honorarios
+            data['sin_retencion_cuarta'] = False
+        elif data.get('sin_retencion_cuarta') and data.get('retencion_pct'):
+            self.add_error('retencion_pct', 'Marcó «Sin retención de 4ta»: deje el % de retención en 0.')
         if data.get('tipo_comprobante') in ('07', '08') and not data.get('doc_referencia'):
             self.add_error('doc_referencia', 'Indique el comprobante que modifica la nota.')
         tercero = data.get('tercero')
