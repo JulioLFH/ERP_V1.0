@@ -83,3 +83,31 @@ class LlamadaHerramienta(models.Model):
 
     class Meta:
         ordering = ['creado', 'id']
+
+
+class UsoIA(models.Model):
+    """v1.117.65: consumo de las IAs del ERP que no son los agentes (estos ya guardan el suyo en Mensaje): lectura de
+    comprobantes (Anthropic) e IA del CRM (Groq). Lo lee el panel de servicios de Ceiba (sección IA), empresa por
+    empresa. Solo cifras: nunca el texto enviado ni la respuesta."""
+    FUNCIONES = [('comprobantes', 'Lectura de comprobantes'), ('crm_extraer', 'CRM: datos del mensaje'),
+                 ('crm_sugerir', 'CRM: respuesta sugerida'), ('crm_probar', 'CRM: prueba de la clave')]
+    PROVEEDORES = [('anthropic', 'Anthropic'), ('groq', 'Groq')]
+    creado = models.DateTimeField(auto_now_add=True, db_index=True)
+    funcion = models.CharField(max_length=20, choices=FUNCIONES)
+    proveedor = models.CharField(max_length=12, choices=PROVEEDORES)
+    modelo = models.CharField(max_length=60, blank=True)
+    tokens_entrada = models.PositiveIntegerField(default=0)
+    tokens_salida = models.PositiveIntegerField(default=0)
+    costo_usd = models.DecimalField('Costo estimado (US$)', max_digits=12, decimal_places=6, default=D0)
+    ok = models.BooleanField(default=True)
+    error = models.CharField(max_length=200, blank=True)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                related_name='+')
+
+    class Meta:
+        ordering = ['-creado', '-id']
+        verbose_name = 'uso de IA'
+        verbose_name_plural = 'uso de IA'
+
+    def __str__(self):
+        return f'{self.get_funcion_display()} · {self.modelo} · US$ {self.costo_usd}'

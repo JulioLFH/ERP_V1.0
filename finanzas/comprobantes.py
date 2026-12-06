@@ -183,30 +183,43 @@ def ia_configurada():
     return cfg.ia_activa and bool(cfg.ia_api_key or os.environ.get('ANTHROPIC_API_KEY'))
 
 
-def _llamar_claude(datos, tipo_mime, cfg):
-    """Una llamada a la API de Claude con la imagen (o PDF) y salida JSON con el esquema."""
+def _llamar_claude(datos, tipo_mime, cfg, usuario=None):
+    """Una llamada a la API de Claude con la imagen (o PDF) y salida JSON con el esquema. Registra el consumo
+    (agentes.UsoIA, v1.117.65), también si falla."""
     import anthropic
+
+    from agentes import uso
+    modelo = cfg.ia_modelo or 'claude-opus-5-5'
     client = anthropic.Anthropic(api_key=cfg.ia_api_key or None, timeout=60.0)
     b64 = base64.standard_b64encode(datos).decode('ascii')
     bloque = ({'type': 'document', 'source': {'type': 'base64', 'media_type': 'application/pdf', 'data': b64}}
               if tipo_mime == 'application/pdf' else
               {'type': 'image', 'source': {'type': 'base64', 'media_type': tipo_mime, 'data': b64}})
-    respuesta = client.beta.messages.create(
-        model=cfg.ia_modelo or 'claude-opus-5-5',
-        max_tokens=4000,
-        betas=['server-side-fallback-2026-07-01'],
-        fallbacks='default',
-        output_config={'effort': 'low', 'format': {'type': 'json_schema', 'schema': ESQUEMA}},
-        messages=[{'role': 'user', 'content': [bloque, {'type': 'text', 'text': INSTRUCCION}]}],
-    )
-    if respuesta.stop_reason == 'refusal':
+    try:
+        respuesta = client.beta.messages.create(
+            model=modelo,
+            max_tokens=4000,
+            betas=['server-side-fallback-2026-07-01'],
+            fallbacks='default',
+            output_config={'effort': 'low', 'format': {'type': 'json_schema', 'schema': ESQUEMA}},
+            messages=[{'role': 'user', 'content': [bloque, {'type': 'text', 'text': INSTRUCCION}]}],
+        )
+    except Exception as exc:
+        uso.registrar('comprobantes', 'anthropic', modelo, ok=False, error=f'{type(exc).__name__}: {exc}',
+                      usuario=usuario)
+        raise
+    rechazo = respuesta.stop_reason == 'refusal'
+    uso.registrar_anthropic('comprobantes', respuesta, modelo, ok=not rechazo,
+                            error='Rechazó la imagen (refusal)' if rechazo else '', usuario=usuario)
+    if rechazo:
         raise ErrorLectura('La lectura automática no procesó esta imagen: ingrese los datos a mano.')
     texto = next((b.text for b in respuesta.content if b.type == 'text'), '')
     return json.loads(texto)
 
 
-def leer_con_ia(datos, tipo_mime):
-    """Datos sugeridos del comprobante (el rendidor los confirma). ErrorLectura si no se puede."""
+def leer_con_ia(datos, tipo_mime, usuario=None):
+    """Datos sugeridos del comprobante (el rendidor los confirma). ErrorLectura si no se puede. usuario: para el
+    registro de consumo, cuando no hay pantalla (WhatsApp, correo); si no, el de la sesión."""
     from .models import ConfigRendicion
     if not ia_configurada():
         raise ErrorLectura('La lectura con IA no está activada (Rendición de gastos › Configuración › Integraciones).')
@@ -216,7 +229,7 @@ def leer_con_ia(datos, tipo_mime):
     if tipo_mime not in TIPOS_IMAGEN and tipo_mime != 'application/pdf':
         raise ErrorLectura('Envíe una foto (JPG, PNG o WEBP) o un PDF.')
     try:
-        r = _llamar_claude(datos, tipo_mime, ConfigRendicion.actual())
+        r = _llamar_claude(datos, tipo_mime, ConfigRendicion.actual(), usuario=usuario)
     except ErrorLectura:
         raise
     except Exception as exc:  # red, clave inválida, límite de uso

@@ -62,7 +62,7 @@ def procesar(mensaje):
         datos = {'glosa': asunto[:200]} if asunto else {}
         if cp.ia_configurada():
             try:
-                datos.update(cp.leer_con_ia(contenido, tipo))
+                datos.update(cp.leer_con_ia(contenido, tipo, usuario=user))
             except cp.ErrorLectura as exc:
                 log.info('Adjunto %s sin lectura automática: %s', nombre, exc)
         lineas.append(rd.borrador_recibido(user, datos, [(contenido, nombre, tipo)], origen='CORREO'))

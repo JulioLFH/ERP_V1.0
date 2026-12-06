@@ -33,8 +33,33 @@ def disponible(cfg=None):
     return bool(cfg.ia_activa and cfg.ia_api_key)
 
 
-def _chat(cfg, sistema, usuario, json_=False, max_tokens=1500, timeout=20):
+def _chat(cfg, sistema, usuario, funcion, json_=False, max_tokens=1500, timeout=20):
+    """Una consulta a Groq. funcion: para el registro de consumo (agentes.UsoIA, v1.117.65), también si falla."""
     modelo = (cfg.ia_modelo or MODELO).strip()
+    try:
+        datos = _pedir(cfg, modelo, sistema, usuario, json_, max_tokens, timeout)
+    except ErrorIA as exc:
+        _registrar(funcion, modelo, ok=False, error=str(exc))
+        raise
+    uso = datos.get('usage') if isinstance(datos, dict) else None
+    uso = uso if isinstance(uso, dict) else {}
+    try:
+        texto = (datos['choices'][0]['message'].get('content') or '').strip()
+    except (KeyError, IndexError, TypeError, AttributeError) as exc:
+        _registrar(funcion, modelo, uso, ok=False, error='Respuesta inesperada de Groq')
+        raise ErrorIA('Groq devolvió una respuesta inesperada.') from exc
+    _registrar(funcion, modelo, uso)
+    return texto
+
+
+def _registrar(funcion, modelo, uso=None, ok=True, error=''):
+    from agentes import uso as uso_ia
+    uso = uso or {}
+    uso_ia.registrar(funcion, 'groq', modelo, uso.get('prompt_tokens') or 0, uso.get('completion_tokens') or 0,
+                     ok=ok, error=error)
+
+
+def _pedir(cfg, modelo, sistema, usuario, json_, max_tokens, timeout):
     cuerpo = {'model': modelo, 'temperature': 0.2, 'max_tokens': max_tokens,
               'messages': [{'role': 'system', 'content': sistema}, {'role': 'user', 'content': usuario}]}
     if 'gpt-oss' in modelo:
@@ -54,10 +79,7 @@ def _chat(cfg, sistema, usuario, json_=False, max_tokens=1500, timeout=20):
         raise ErrorIA(f'Groq respondió con error {exc.code}.') from exc
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         raise ErrorIA('No se pudo conectar con Groq.') from exc
-    try:
-        return (datos['choices'][0]['message'].get('content') or '').strip()
-    except (KeyError, IndexError, TypeError) as exc:
-        raise ErrorIA('Groq devolvió una respuesta inesperada.') from exc
+    return datos
 
 
 EXTRAER = (
@@ -81,7 +103,7 @@ def extraer(texto, nombre='', email='', cfg=None):
     """{telefono, empresa, ruc, interes} del mensaje (cadenas vacías si no aparecen). Lanza ErrorIA."""
     cfg = cfg or config()
     contenido = _chat(cfg, EXTRAER, f'Remitente: {nombre} <{email}>\n\nMensaje:\n{(texto or "")[:4000]}',
-                      json_=True, timeout=15)
+                      'crm_extraer', json_=True, timeout=15)
     try:
         datos = json.loads(contenido)
     except ValueError as exc:
@@ -125,7 +147,8 @@ def sugerir(historial, medio, cliente='', vendedor='', cfg=None):
              'Es un chat: sin firma ni asunto, con un saludo corto.')
     conversacion = '\n'.join(f'{"CLIENTE" if entrante else "NOSOTROS"}: {texto}' for entrante, texto in historial[-20:])
     texto = _chat(cfg, SUGERIR.format(empresa=nombre_empresa, medio=medio, firma=firma),
-                  f'Cliente: {cliente or "(sin nombre)"}\n\nConversación:\n{conversacion[-6000:]}', timeout=30)
+                  f'Cliente: {cliente or "(sin nombre)"}\n\nConversación:\n{conversacion[-6000:]}', 'crm_sugerir',
+                  timeout=30)
     if not texto:
         raise ErrorIA('La IA no devolvió una respuesta; inténtelo de nuevo.')
     return texto[:2000]
@@ -133,4 +156,4 @@ def sugerir(historial, medio, cliente='', vendedor='', cfg=None):
 
 def probar(cfg):
     """Prueba la clave con una pregunta mínima. Lanza ErrorIA."""
-    return _chat(cfg, 'Responde solo: OK', 'Prueba de conexión', max_tokens=200, timeout=20)
+    return _chat(cfg, 'Responde solo: OK', 'Prueba de conexión', 'crm_probar', max_tokens=200, timeout=20)

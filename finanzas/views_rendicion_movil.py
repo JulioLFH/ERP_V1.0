@@ -284,7 +284,7 @@ def procesar_mensaje(cfg, mensaje):
     contenido, mime = _descargar_media(media['id'], cfg.whatsapp_token)
     datos = {}
     try:
-        datos = cp.leer_con_ia(contenido, mime) if cp.ia_configurada() else {}
+        datos = cp.leer_con_ia(contenido, mime, usuario=user) if cp.ia_configurada() else {}
     except cp.ErrorLectura as exc:
         log.info('WhatsApp: lectura no disponible: %s', exc)
     if media.get('caption'):

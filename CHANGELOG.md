@@ -3,6 +3,11 @@
 Cada versión es una "etiqueta" (tag) en GitHub: https://github.com/JulioLFH/ERP_V1.0/tags
 El número de versión instalada se ve en el sistema, en el menú del usuario (arriba a la derecha).
 
+## v1.117.65 — 06/12/2026 · Sistema: registro del consumo de todas las IAs del ERP
+- Cada uso de la **lectura de comprobantes con IA** (Rendición de gastos, Anthropic) y de la **IA del CRM** (datos del mensaje, respuesta sugerida y prueba de la clave, Groq) queda registrado con el modelo, los tokens, el **costo estimado en US$**, si salió bien y el usuario.
+- Lo muestra el panel de servicios de Ceiba en su sección de IA, junto con el consumo de los agentes (que ya se registraba).
+- Solo se guardan cifras, nunca el texto enviado ni la respuesta; si el registro falla, la función sigue igual. Precios de Groq según su página (gpt-oss-120b: US$ 0.33 entrada y 0.71 salida por millón de tokens).
+
 ## v1.117.64 — 05/12/2026 · Soporte: aviso cuando soporte responde su ticket; correos sin «responder a»
 - Cuando soporte responde uno de sus tickets, el usuario ve el aviso en la **campana** de la barra superior («Soporte respondió su ticket», con el código y el asunto; si son varios, lleva a la lista filtrada).
 - En el menú del usuario aparece un contador junto a **Soporte y tickets** (y un punto en el ícono del usuario); en la lista, los tickets con **«Respuesta nueva»** y el filtro «Con respuesta nueva de soporte».
